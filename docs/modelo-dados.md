@@ -1,0 +1,133 @@
+# Modelo de dados
+
+Referência: [ADR 0001](./adr/0001-multi-tenancy-e-autonomia.md), issues #2 e #6.
+
+Este documento cobre o diagrama entidade-relacionamento, a classificação de sensibilidade dos campos (LGPD) e a matriz de acesso preliminar. O schema SQL correspondente à parte de MVP está em [`/db/migrations/0001_schema_inicial.sql`](../db/migrations/0001_schema_inicial.sql).
+
+## Escopo implementado agora (MVP) vs. planejado
+
+Implementado no schema inicial: `organizacao`, `tipo_organizacao`, `tipo_organizacao_termo_padrao`, `organizacao_termo`, `usuario`, `pessoa_atendida`, `pessoa_atendida_identificacao`, `vaga`.
+
+Ainda não modelado (fica para quando as respectivas fases forem implementadas — #15, #16, #17, #19, #20): `atendimento` (agenda psicologia/jurídico/veterinário), `doacao`/financeiro, `documento` institucional/jurídico, `encaminhamento`. Vão seguir o mesmo princípio: `organizacao_id` obrigatório + RLS desde a criação.
+
+## Diagrama entidade-relacionamento (MVP)
+
+```mermaid
+erDiagram
+    TIPO_ORGANIZACAO ||--o{ TIPO_ORGANIZACAO_TERMO_PADRAO : sugere
+    TIPO_ORGANIZACAO ||--o{ ORGANIZACAO : classifica
+    ORGANIZACAO ||--o{ ORGANIZACAO_TERMO : personaliza
+    ORGANIZACAO ||--o{ USUARIO : emprega
+    ORGANIZACAO ||--o{ PESSOA_ATENDIDA : atende
+    ORGANIZACAO ||--o{ VAGA : mantém
+    PESSOA_ATENDIDA ||--o| PESSOA_ATENDIDA_IDENTIFICACAO : identifica
+    PESSOA_ATENDIDA |o--o| VAGA : ocupa
+
+    TIPO_ORGANIZACAO {
+        uuid id PK
+        text chave
+        text nome_exibicao
+        text descricao
+    }
+    TIPO_ORGANIZACAO_TERMO_PADRAO {
+        uuid id PK
+        uuid tipo_organizacao_id FK
+        text chave_termo
+        text valor_padrao
+    }
+    ORGANIZACAO {
+        uuid id PK
+        text nome
+        text slug
+        uuid tipo_organizacao_id FK
+        text logo_url
+        text capa_url
+        text status
+        smallint onboarding_etapa
+        boolean onboarding_concluido
+    }
+    ORGANIZACAO_TERMO {
+        uuid id PK
+        uuid organizacao_id FK
+        text chave_termo
+        text valor
+    }
+    USUARIO {
+        uuid id PK
+        uuid organizacao_id FK "nulo apenas para platform_admin"
+        text email
+        text senha_hash
+        text papel
+        boolean mfa_habilitado
+        text status
+    }
+    PESSOA_ATENDIDA {
+        uuid id PK
+        uuid organizacao_id FK
+        text codinome
+        text status
+        uuid vaga_id FK
+    }
+    PESSOA_ATENDIDA_IDENTIFICACAO {
+        uuid id PK
+        uuid pessoa_atendida_id FK
+        uuid organizacao_id FK
+        bytea nome_real_cifrado
+        bytea cpf_cifrado
+        bytea endereco_cifrado
+        bytea telefone_cifrado
+        bytea data_nascimento_cifrado
+    }
+    VAGA {
+        uuid id PK
+        uuid organizacao_id FK
+        text identificador
+        text status
+    }
+```
+
+`PESSOA_ATENDIDA` é o nome neutro no banco para o que a tela chama de "acolhida", "animal resgatado" ou "beneficiário" conforme o `dicionario_termos` da organização (#39) — o nome de tabela nunca aparece para quem usa o sistema.
+
+## Classificação de sensibilidade
+
+| Campo | Classificação (LGPD) | Cifrado (pgcrypto) | Pseudonimizado |
+|---|---|---|---|
+| `organizacao.nome`, `slug`, `logo_url`, `capa_url` | Público | Não | — |
+| `usuario.email` | Dado pessoal | Não (necessário para login/contato) | — |
+| `usuario.senha_hash` | Sensível de segurança | Hash (argon2), nunca reversível | — |
+| `pessoa_atendida.codinome` | Interno | Não | Sim — é o próprio pseudônimo |
+| `pessoa_atendida.status` | Interno | Não | — |
+| `pessoa_atendida_identificacao.nome_real_cifrado` | Dado pessoal sensível | Sim | — |
+| `pessoa_atendida_identificacao.cpf_cifrado` | Dado pessoal sensível | Sim | — |
+| `pessoa_atendida_identificacao.endereco_cifrado` | Dado pessoal sensível | Sim | — |
+| `pessoa_atendida_identificacao.telefone_cifrado` | Dado pessoal sensível | Sim | — |
+| `pessoa_atendida_identificacao.data_nascimento_cifrado` | Dado pessoal sensível | Sim | — |
+| `organizacao_termo.valor` | Interno | Não | — |
+
+Chave de cifragem (`pgcrypto`) fica fora do banco, gerida via segredo de aplicação — auditoria de chaves é objeto da issue #26, ainda não implementada.
+
+## Estratégia de pseudonimização
+
+Toda `pessoa_atendida` tem `codinome` como identificador padrão em telas e relatórios. Os dados que permitem identificação real (`pessoa_atendida_identificacao`) ficam em tabela separada, com RLS mais restritivo (ver abaixo) — não é uma coluna a mais na mesma tabela, é uma tabela à parte, para que restringir o acesso a identificação não dependa de mascarar colunas em toda query.
+
+## Matriz de acesso preliminar (dentro de uma mesma organização)
+
+| Recurso | Coordenação/Administração | Equipe técnica | Voluntária de plantão | Financeiro/Doações |
+|---|---|---|---|---|
+| `pessoa_atendida` (codinome, status) | Total | Total | Leitura | Sem acesso |
+| `pessoa_atendida_identificacao` | Total | Total | **Sem acesso** | Sem acesso |
+| `vaga` | Total | Total | Leitura/atualização de ocupação | Sem acesso |
+| `usuario` (equipe da própria organização) | Total | Leitura da própria conta | Leitura da própria conta | Leitura da própria conta |
+| `organizacao_termo` / marca | Escrita | Leitura | Leitura | Leitura |
+
+Esta matriz é reforçada em duas camadas: RBAC na aplicação (#8) e RLS no banco (#6) — nenhuma das duas sozinha é suficiente.
+
+## Catálogo `tipo_organizacao` (seed inicial)
+
+Para validar que o modelo não ficou enviesado para um único caso de uso, o schema inicial já semeia dois tipos com terminologia própria, além de um genérico:
+
+| `chave` | `nome_exibicao` | Termo para `pessoa_atendida` | Termo para `vaga` |
+|---|---|---|---|
+| `violencia_domestica` | Acolhimento — violência doméstica | Acolhida | Vaga/leito |
+| `protecao_animal` | Proteção animal | Animal resgatado | Baia/gaiola |
+| `generico` | Genérico / outro | Beneficiário | Vaga |
