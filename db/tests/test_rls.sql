@@ -165,6 +165,12 @@ update pessoa_atendida set codinome = 'Tentativa de edição pela voluntária'
  where organizacao_id = :'org_a_id'::uuid;
 select assert_eq('UPDATE de voluntária em pessoa_atendida não afeta nenhuma linha (só leitura permitida)', 0,
     (select count(*) from pessoa_atendida where codinome = 'Tentativa de edição pela voluntária'));
+
+-- Mesma restrição em `vaga` desde #10/migration 0006: voluntária só lê o
+-- mapa de vagas, ocupar/liberar é sempre Coordenação/Equipe técnica.
+update vaga set status = 'ocupada' where organizacao_id = :'org_a_id'::uuid and status = 'disponivel';
+select assert_eq('UPDATE de voluntária em vaga não afeta nenhuma linha (só leitura permitida)', 0,
+    (select count(*) from vaga where organizacao_id = :'org_a_id'::uuid and status = 'ocupada'));
 commit;
 
 -- =============================================================================
