@@ -1,0 +1,2 @@
+export const AUTH_SERVICE_POOL = 'AUTH_SERVICE_POOL';
+export const RUNTIME_POOL = 'RUNTIME_POOL';

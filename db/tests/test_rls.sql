@@ -30,8 +30,13 @@ $$ language plpgsql;
 -- impede o dono da tabela de ignorar RLS. Sem essa role sendo a dona, o teste
 -- não pegaria essa classe de bug.
 -- =============================================================================
-drop role if exists app_runtime;
-create role app_runtime login password 'apenas_para_teste_local';
+do $$
+begin
+    if not exists (select 1 from pg_roles where rolname = 'app_runtime') then
+        create role app_runtime login password 'apenas_para_teste_local';
+    end if;
+end
+$$;
 grant usage on schema public to app_runtime;
 alter table tipo_organizacao owner to app_runtime;
 alter table tipo_organizacao_termo_padrao owner to app_runtime;
@@ -239,6 +244,44 @@ values ('teste_admin_temp', 'Tipo de teste', 'linha temporária de teste, desfei
 select assert_eq('platform_admin consegue curar o catálogo tipo_organizacao', 1,
     (select count(*) from tipo_organizacao where chave = 'teste_admin_temp'));
 rollback;
+
+-- =============================================================================
+-- 8. Role de onboarding (#40): consegue inserir organização/usuário sem
+--    nenhum contexto de tenant definido, e consegue ler de volta (RETURNING)
+--    só a própria organização recém-criada — nunca organizações já ativas,
+--    nem qualquer tabela operacional (pessoa_atendida, vaga etc.).
+-- =============================================================================
+reset role;
+set role app_onboarding;
+
+begin;
+insert into organizacao (nome, slug, tipo_organizacao_id, status)
+values ('Organização Onboarding (teste)', 'org-onboarding-teste', :'tipo_generico_id', 'pendente')
+returning id \gset org_onboarding_
+
+insert into usuario (organizacao_id, email, senha_hash, nome, papel)
+values (:'org_onboarding_id', 'coord.onboarding@teste.local', 'x', 'Coord Onboarding', 'coordenacao_administracao')
+returning id \gset admin_onboarding_
+
+select assert_eq('app_onboarding só enxerga a própria organização pendente, não as já ativas (A e B)', 1,
+    (select count(*) from organizacao));
+select assert_eq('app_onboarding enxerga a usuária que acabou de criar', 1,
+    (select count(*) from usuario));
+
+do $do$
+begin
+    perform 1 from pessoa_atendida;
+    raise exception 'FALHOU: app_onboarding conseguiu ler pessoa_atendida (não deveria ter acesso a nenhuma tabela operacional)';
+exception
+    when insufficient_privilege then
+        raise notice 'OK: app_onboarding não tem acesso a pessoa_atendida (sem GRANT nessa tabela)';
+end;
+$do$;
+commit;
+
+reset role;
+select assert_eq('organização criada por app_onboarding existe (visível ao superusuário/dono)', 1,
+    (select count(*) from organizacao where slug = 'org-onboarding-teste'));
 
 -- =============================================================================
 -- Fim: volta a ser a role de conexão original antes de encerrar a sessão.

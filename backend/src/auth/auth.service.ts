@@ -1,0 +1,249 @@
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
+import { createHash, randomUUID } from 'crypto';
+import { Pool } from 'pg';
+import { AUTH_SERVICE_POOL } from '../database/database.tokens';
+import { TenantContextService } from '../database/tenant-context.service';
+import { PAPEIS_COM_MFA_OBRIGATORIO, verificarCodigoMfa } from './mfa.util';
+
+const MAX_TENTATIVAS_FALHAS = 5;
+const BLOQUEIO_MINUTOS = 15;
+const ACCESS_TOKEN_TTL = '15m';
+const REFRESH_TOKEN_TTL = '30d';
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function segredoAcesso(): string {
+  return process.env.JWT_ACCESS_SECRET ?? 'apenas_para_dev_troque_em_producao_access';
+}
+function segredoRefresh(): string {
+  return process.env.JWT_REFRESH_SECRET ?? 'apenas_para_dev_troque_em_producao_refresh';
+}
+
+interface UsuarioLinha {
+  id: string;
+  organizacao_id: string | null;
+  senha_hash: string;
+  papel: string;
+  mfa_habilitado: boolean;
+  mfa_secret: string | null;
+  status: string;
+  tentativas_login_falhas: number;
+  bloqueado_ate: string | null;
+}
+
+export interface ParDeTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+interface ClaimsRefresh {
+  sub: string;
+  org: string | null;
+  papel: string;
+  familia: string;
+  jti: string;
+}
+
+type Claims = { usuarioId: string; organizacaoId: string | null; papel: string };
+
+@Injectable()
+export class AuthService {
+  constructor(
+    @Inject(AUTH_SERVICE_POOL) private readonly authPool: Pool,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  /**
+   * `tenantContext` chega aqui ainda sem `.begin()` ter sido chamado — só
+   * depois de validar a senha (e o MFA, quando exigido) sabemos a quem os
+   * tokens pertencem, e é nesse momento que abrimos o contexto de tenant.
+   */
+  async login(email: string, senha: string, codigoMfa: string | undefined, tenantContext: TenantContextService): Promise<ParDeTokens> {
+    const { rows } = await this.authPool.query<UsuarioLinha>(
+      `select id, organizacao_id, senha_hash, papel, mfa_habilitado, mfa_secret, status,
+              tentativas_login_falhas, bloqueado_ate
+         from usuario
+        where email = $1`,
+      [email],
+    );
+    const usuario = rows[0];
+
+    // Mensagem genérica sempre que a causa é "usuário não existe" ou "senha
+    // errada" — não distinguir os dois, para não permitir enumeração de
+    // e-mails cadastrados.
+    if (!usuario || usuario.status !== 'ativo') {
+      throw new UnauthorizedException('Credenciais inválidas');
+    }
+
+    if (usuario.bloqueado_ate && new Date(usuario.bloqueado_ate).getTime() > Date.now()) {
+      throw new ForbiddenException(
+        'Conta temporariamente bloqueada por tentativas de login inválidas. Tente novamente mais tarde.',
+      );
+    }
+
+    const senhaValida = await argon2.verify(usuario.senha_hash, senha);
+    if (!senhaValida) {
+      await this.registrarTentativaFalha(usuario);
+      throw new UnauthorizedException('Credenciais inválidas');
+    }
+
+    if (PAPEIS_COM_MFA_OBRIGATORIO.has(usuario.papel)) {
+      if (!usuario.mfa_habilitado || !usuario.mfa_secret) {
+        throw new ForbiddenException('MFA obrigatório para este perfil ainda não está configurado nesta conta');
+      }
+      if (!codigoMfa) {
+        throw new UnauthorizedException('Código MFA obrigatório para este perfil');
+      }
+      if (!verificarCodigoMfa(usuario.mfa_secret, codigoMfa)) {
+        await this.registrarTentativaFalha(usuario);
+        throw new UnauthorizedException('Código MFA inválido');
+      }
+    }
+
+    await this.authPool.query(
+      `update usuario set tentativas_login_falhas = 0, bloqueado_ate = null where id = $1`,
+      [usuario.id],
+    );
+
+    const claims: Claims = { usuarioId: usuario.id, organizacaoId: usuario.organizacao_id, papel: usuario.papel };
+    await tenantContext.begin(claims);
+    try {
+      const par = await this.emitirParDeTokens(claims, randomUUID(), tenantContext);
+      await tenantContext.commit();
+      return par;
+    } catch (erro) {
+      await tenantContext.rollback();
+      throw erro;
+    }
+  }
+
+  private async registrarTentativaFalha(usuario: UsuarioLinha): Promise<void> {
+    const novasTentativas = usuario.tentativas_login_falhas + 1;
+    const bloquear = novasTentativas >= MAX_TENTATIVAS_FALHAS;
+    await this.authPool.query(
+      `update usuario
+          set tentativas_login_falhas = $2,
+              bloqueado_ate = case when $3 then now() + interval '${BLOQUEIO_MINUTOS} minutes' else bloqueado_ate end
+        where id = $1`,
+      [usuario.id, novasTentativas, bloquear],
+    );
+  }
+
+  async refresh(refreshToken: string, tenantContext: TenantContextService): Promise<ParDeTokens> {
+    let claims: ClaimsRefresh;
+    try {
+      claims = this.jwtService.verify<ClaimsRefresh>(refreshToken, { secret: segredoRefresh() });
+    } catch {
+      throw new UnauthorizedException('Refresh token inválido ou expirado');
+    }
+
+    await tenantContext.begin({ usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel });
+    try {
+      const tokenHash = this.hashToken(refreshToken);
+      const { rows } = await tenantContext.query<{
+        id: string;
+        familia_id: string;
+        revogado_em: string | null;
+        expira_em: string;
+      }>(`select id, familia_id, revogado_em, expira_em from sessao_refresh_token where token_hash = $1`, [
+        tokenHash,
+      ]);
+      const sessao = rows[0];
+
+      if (!sessao) {
+        throw new UnauthorizedException('Refresh token inválido ou expirado');
+      }
+
+      if (sessao.revogado_em) {
+        // Reuso de um refresh token já rotacionado: sinal de possível roubo
+        // de token. Revoga toda a família por precaução (ver #7).
+        await tenantContext.query(
+          `update sessao_refresh_token set revogado_em = now() where familia_id = $1 and revogado_em is null`,
+          [sessao.familia_id],
+        );
+        await tenantContext.commit();
+        throw new UnauthorizedException('Refresh token já utilizado — sessão revogada por segurança');
+      }
+
+      if (new Date(sessao.expira_em).getTime() <= Date.now()) {
+        throw new UnauthorizedException('Refresh token inválido ou expirado');
+      }
+
+      await tenantContext.query(`update sessao_refresh_token set revogado_em = now() where id = $1`, [sessao.id]);
+
+      const novoPar = await this.emitirParDeTokens(
+        { usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel },
+        claims.familia,
+        tenantContext,
+      );
+      await tenantContext.commit();
+      return novoPar;
+    } catch (erro) {
+      await tenantContext.rollback();
+      throw erro;
+    }
+  }
+
+  async logout(refreshToken: string, tenantContext: TenantContextService): Promise<void> {
+    let claims: ClaimsRefresh;
+    try {
+      claims = this.jwtService.verify<ClaimsRefresh>(refreshToken, {
+        secret: segredoRefresh(),
+        ignoreExpiration: true,
+      });
+    } catch {
+      return; // logout é idempotente — token ilegível não é erro para quem chama
+    }
+
+    await tenantContext.begin({ usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel });
+    try {
+      const tokenHash = this.hashToken(refreshToken);
+      await tenantContext.query(
+        `update sessao_refresh_token set revogado_em = now() where token_hash = $1 and revogado_em is null`,
+        [tokenHash],
+      );
+      await tenantContext.commit();
+    } catch (erro) {
+      await tenantContext.rollback();
+      throw erro;
+    }
+  }
+
+  /** Assume que `tenantContext.begin()` já foi chamado por quem invoca. */
+  private async emitirParDeTokens(claims: Claims, familia: string, tenantContext: TenantContextService): Promise<ParDeTokens> {
+    const jti = randomUUID();
+    const payload = { sub: claims.usuarioId, org: claims.organizacaoId, papel: claims.papel, familia, jti };
+
+    const accessToken = this.jwtService.sign(payload, { secret: segredoAcesso(), expiresIn: ACCESS_TOKEN_TTL });
+    const refreshToken = this.jwtService.sign(payload, { secret: segredoRefresh(), expiresIn: REFRESH_TOKEN_TTL });
+
+    await tenantContext.query(
+      `insert into sessao_refresh_token (usuario_id, organizacao_id, token_hash, familia_id, expira_em)
+       values ($1, $2, $3, $4, now() + interval '${REFRESH_TOKEN_TTL_MS} milliseconds')`,
+      [claims.usuarioId, claims.organizacaoId, this.hashToken(refreshToken), familia],
+    );
+
+    return { accessToken, refreshToken };
+  }
+
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  verificarAccessToken(token: string): Claims {
+    try {
+      const claims = this.jwtService.verify<{ sub: string; org: string | null; papel: string }>(token, {
+        secret: segredoAcesso(),
+      });
+      return { usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel };
+    } catch {
+      throw new UnauthorizedException('Token de acesso inválido ou expirado');
+    }
+  }
+}

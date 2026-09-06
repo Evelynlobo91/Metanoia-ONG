@@ -85,8 +85,22 @@ create policy organizacao_isolamento on organizacao
     using (id = app_current_organizacao_id());
 
 -- Criação de organização (cadastro/onboarding, #40) acontece antes de existir
--- uma sessão com organizacao_id — feita por uma role de aplicação dedicada
--- sem RLS aplicado (ver comentário no fim do arquivo), não pela role padrão.
+-- uma sessão com organizacao_id — a política acima bloquearia esse insert
+-- (id = app_current_organizacao_id() nunca é verdadeiro quando a GUC não foi
+-- definida). Por isso existe uma política adicional e permissiva, restrita a
+-- uma role dedicada só para esse propósito. Ver /db/roles.sql.
+create policy organizacao_insercao_servico_onboarding on organizacao
+    for insert
+    with check (current_user = 'app_onboarding');
+
+-- INSERT ... RETURNING é avaliado contra políticas de SELECT — sem esta
+-- política, app_onboarding não conseguiria ler de volta o id que acabou de
+-- criar. Escopo mínimo: só linhas ainda `pendente` (nunca uma organização já
+-- ativa), então mesmo uma conexão comprometida desta role não expõe dado de
+-- produção, só cadastros ainda não confirmados por e-mail (ver #40).
+create policy organizacao_leitura_servico_onboarding on organizacao
+    for select
+    using (current_user = 'app_onboarding' and status = 'pendente');
 
 alter table organizacao_termo enable row level security;
 alter table organizacao_termo force row level security;
@@ -135,6 +149,23 @@ create policy usuario_escrita on usuario
     for insert with check (
         organizacao_id = app_current_organizacao_id()
         and app_current_papel() = 'coordenacao_administracao'
+    );
+
+-- Mesma razão da política equivalente em `organizacao`: o onboarding cria a
+-- primeira usuária (Coordenação/Administração) da organização antes de haver
+-- qualquer sessão de tenant. Restrito à role dedicada de onboarding.
+create policy usuario_insercao_servico_onboarding on usuario
+    for insert
+    with check (current_user = 'app_onboarding');
+
+-- Mesmo raciocínio da política de SELECT equivalente em `organizacao`: só
+-- para permitir RETURNING no insert da primeira usuária, e só enquanto a
+-- organização correspondente ainda está pendente.
+create policy usuario_leitura_servico_onboarding on usuario
+    for select
+    using (
+        current_user = 'app_onboarding'
+        and organizacao_id in (select id from organizacao where status = 'pendente')
     );
 
 create policy usuario_update on usuario
@@ -191,17 +222,42 @@ create policy pessoa_atendida_identificacao_isolamento on pessoa_atendida_identi
         )
     );
 
+-- ---------------------------------------------------------------------------
+-- Privilégios de tabela (GRANT). Em qualquer ambiente real as migrations
+-- rodam sob uma role dona do schema (ex.: um usuário de administração), e as
+-- roles de aplicação (/db/roles.sql) operam só com o que é concedido aqui —
+-- elas NÃO são donas das tabelas. `FORCE ROW LEVEL SECURITY` acima é a rede
+-- de segurança caso isso mude por engano de operação (é exatamente o cenário
+-- que /db/tests/test_rls.sql exercita de propósito, tornando app_runtime
+-- dona só para validar que a política ainda vale mesmo assim).
+--
+-- Privilégio de tabela e política de RLS são checados em conjunto: GRANT sem
+-- política permissiva não abre nada, e política sem GRANT também não.
+-- ---------------------------------------------------------------------------
+
+grant usage on schema public to app_runtime, app_auth_service, app_onboarding;
+
+grant select on tipo_organizacao, tipo_organizacao_termo_padrao to app_runtime, app_onboarding;
+grant insert, update, delete on tipo_organizacao to app_runtime;
+grant insert, update, delete on tipo_organizacao_termo_padrao to app_runtime;
+
+grant select, update on organizacao to app_runtime;
+grant select, insert on organizacao to app_onboarding;
+
+grant select, insert, update, delete on organizacao_termo to app_runtime;
+
+grant select, insert, update on usuario to app_runtime;
+grant select, insert on usuario to app_onboarding;
+
+grant select, insert, update, delete on vaga to app_runtime;
+grant select, insert, update, delete on pessoa_atendida to app_runtime;
+grant select, insert, update, delete on pessoa_atendida_identificacao to app_runtime;
+
 commit;
 
 -- ---------------------------------------------------------------------------
--- Nota sobre o fluxo de onboarding (#40) e a role de conexão com o banco:
---
--- `POST /api/organizacoes` cria a organização e o primeiro usuário ANTES de
--- existir um `app.current_organizacao_id` de sessão (a organização ainda não
--- tem id conhecido pelo cliente). Esse endpoint específico deve rodar sob uma
--- role de banco separada (ex.: `app_onboarding`), com GRANT apenas de INSERT
--- em `organizacao` e `usuario` (sem SELECT amplo, sem acesso a nenhuma outra
--- tabela), nunca sob a role padrão da aplicação usada nas demais requisições.
--- Modelar essa role e seus GRANTs é parte do hardening de infraestrutura
--- (#32, menor privilégio) — não incluído neste schema inicial.
+-- Nota sobre o fluxo de onboarding (#40): o endpoint `POST /api/organizacoes`
+-- roda sob `app_onboarding` (ver GRANTs e políticas acima), que só consegue
+-- INSERIR em `organizacao` e `usuario` — sem SELECT amplo, sem acesso a
+-- nenhuma outra tabela. Todo o resto da aplicação usa `app_runtime`.
 -- ---------------------------------------------------------------------------

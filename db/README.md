@@ -4,11 +4,15 @@ Schema inicial multi-tenant. Ver [`/docs/modelo-dados.md`](../docs/modelo-dados.
 
 ## Aplicar em desenvolvimento
 
+`roles.sql` cria as roles de aplicação e precisa rodar **antes** das migrations, porque `0002` já concede GRANTs a elas.
+
 ```bash
 createdb metanoia_dev
+psql metanoia_dev -f roles.sql
 psql metanoia_dev -f migrations/0001_schema_inicial.sql
 psql metanoia_dev -f migrations/0002_row_level_security.sql
 psql metanoia_dev -f migrations/0003_seed_tipos_organizacao.sql
+psql metanoia_dev -f migrations/0004_autenticacao.sql
 ```
 
 ## Rodar a suíte de testes de RLS
