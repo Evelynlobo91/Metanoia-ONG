@@ -4,9 +4,16 @@
 --   SET LOCAL app.current_organizacao_id = '<uuid>';
 --   SET LOCAL app.current_usuario_id     = '<uuid>';
 --   SET LOCAL app.current_papel          = '<papel>';
--- current_setting(..., true) retorna NULL se a variável não foi definida —
--- nesse caso toda política abaixo fecha o acesso (nenhuma linha visível),
--- em vez de abrir por omissão. Falhar fechado, não aberto.
+-- current_setting(..., true) retorna NULL se a variável NUNCA foi definida
+-- nesta sessão — mas depois que uma variável de sessão (placeholder) é
+-- definida uma vez com SET LOCAL, ao fim da transação (COMMIT ou ROLLBACK)
+-- ela não volta a NULL: volta para string vazia (''). Um `''::uuid` direto
+-- estoura erro de sintaxe (e um bug assim já foi pego pelos testes em
+-- /db/tests/test_rls.sql, no cenário do platform_admin, que não define
+-- app.current_organizacao_id de propósito). Por isso todo acesso a essas
+-- variáveis passa pelas funções abaixo, que tratam '' como NULL — e uma
+-- comparação com NULL nunca é verdadeira, então o resultado continua sendo
+-- fechar o acesso por padrão, não abrir.
 --
 -- IMPORTANTE: por padrão o Postgres deixa o DONO da tabela ignorar RLS, então
 -- se a role de conexão da aplicação também for a dona destas tabelas, todas as
@@ -19,6 +26,18 @@
 
 begin;
 
+create or replace function app_current_organizacao_id() returns uuid as $$
+    select nullif(current_setting('app.current_organizacao_id', true), '')::uuid
+$$ language sql stable;
+
+create or replace function app_current_usuario_id() returns uuid as $$
+    select nullif(current_setting('app.current_usuario_id', true), '')::uuid
+$$ language sql stable;
+
+create or replace function app_current_papel() returns text as $$
+    select nullif(current_setting('app.current_papel', true), '')
+$$ language sql stable;
+
 -- ---------------------------------------------------------------------------
 -- Catálogo global (tipo_organizacao, termos padrão): leitura livre para
 -- qualquer sessão autenticada (necessário no onboarding, antes de a sessão
@@ -26,29 +45,31 @@ begin;
 -- ---------------------------------------------------------------------------
 
 alter table tipo_organizacao enable row level security;
+alter table tipo_organizacao force row level security;
 alter table tipo_organizacao_termo_padrao enable row level security;
+alter table tipo_organizacao_termo_padrao force row level security;
 
 create policy tipo_organizacao_leitura_publica on tipo_organizacao
     for select
     using (true);
 
 create policy tipo_organizacao_escrita_platform_admin on tipo_organizacao
-    for insert with check (current_setting('app.current_papel', true) = 'platform_admin');
+    for insert with check (app_current_papel() = 'platform_admin');
 create policy tipo_organizacao_update_platform_admin on tipo_organizacao
-    for update using (current_setting('app.current_papel', true) = 'platform_admin');
+    for update using (app_current_papel() = 'platform_admin');
 create policy tipo_organizacao_delete_platform_admin on tipo_organizacao
-    for delete using (current_setting('app.current_papel', true) = 'platform_admin');
+    for delete using (app_current_papel() = 'platform_admin');
 
 create policy tipo_organizacao_termo_padrao_leitura_publica on tipo_organizacao_termo_padrao
     for select
     using (true);
 
 create policy tipo_organizacao_termo_padrao_escrita_platform_admin on tipo_organizacao_termo_padrao
-    for insert with check (current_setting('app.current_papel', true) = 'platform_admin');
+    for insert with check (app_current_papel() = 'platform_admin');
 create policy tipo_organizacao_termo_padrao_update_platform_admin on tipo_organizacao_termo_padrao
-    for update using (current_setting('app.current_papel', true) = 'platform_admin');
+    for update using (app_current_papel() = 'platform_admin');
 create policy tipo_organizacao_termo_padrao_delete_platform_admin on tipo_organizacao_termo_padrao
-    for delete using (current_setting('app.current_papel', true) = 'platform_admin');
+    for delete using (app_current_papel() = 'platform_admin');
 
 -- ---------------------------------------------------------------------------
 -- Organização: uma sessão só enxerga a própria organização. Platform_admin
@@ -61,7 +82,7 @@ alter table organizacao enable row level security;
 alter table organizacao force row level security;
 
 create policy organizacao_isolamento on organizacao
-    using (id = current_setting('app.current_organizacao_id', true)::uuid);
+    using (id = app_current_organizacao_id());
 
 -- Criação de organização (cadastro/onboarding, #40) acontece antes de existir
 -- uma sessão com organizacao_id — feita por uma role de aplicação dedicada
@@ -72,24 +93,24 @@ alter table organizacao_termo force row level security;
 
 create policy organizacao_termo_leitura on organizacao_termo
     for select
-    using (organizacao_id = current_setting('app.current_organizacao_id', true)::uuid);
+    using (organizacao_id = app_current_organizacao_id());
 
 create policy organizacao_termo_escrita on organizacao_termo
     for insert with check (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) = 'coordenacao_administracao'
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() = 'coordenacao_administracao'
     );
 
 create policy organizacao_termo_update on organizacao_termo
     for update using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) = 'coordenacao_administracao'
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() = 'coordenacao_administracao'
     );
 
 create policy organizacao_termo_delete on organizacao_termo
     for delete using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) = 'coordenacao_administracao'
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() = 'coordenacao_administracao'
     );
 
 -- ---------------------------------------------------------------------------
@@ -103,25 +124,25 @@ alter table usuario force row level security;
 create policy usuario_leitura on usuario
     for select
     using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
+        organizacao_id = app_current_organizacao_id()
         and (
-            id = current_setting('app.current_usuario_id', true)::uuid
-            or current_setting('app.current_papel', true) = 'coordenacao_administracao'
+            id = app_current_usuario_id()
+            or app_current_papel() = 'coordenacao_administracao'
         )
     );
 
 create policy usuario_escrita on usuario
     for insert with check (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) = 'coordenacao_administracao'
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() = 'coordenacao_administracao'
     );
 
 create policy usuario_update on usuario
     for update using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
+        organizacao_id = app_current_organizacao_id()
         and (
-            id = current_setting('app.current_usuario_id', true)::uuid
-            or current_setting('app.current_papel', true) = 'coordenacao_administracao'
+            id = app_current_usuario_id()
+            or app_current_papel() = 'coordenacao_administracao'
         )
     );
 
@@ -136,7 +157,7 @@ alter table vaga enable row level security;
 alter table vaga force row level security;
 
 create policy vaga_isolamento on vaga
-    using (organizacao_id = current_setting('app.current_organizacao_id', true)::uuid);
+    using (organizacao_id = app_current_organizacao_id());
 
 -- ---------------------------------------------------------------------------
 -- Pessoa atendida: isolada por organização; financeiro/doações não acessa
@@ -148,8 +169,8 @@ alter table pessoa_atendida force row level security;
 
 create policy pessoa_atendida_isolamento on pessoa_atendida
     using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) in (
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() in (
             'coordenacao_administracao', 'equipe_tecnica', 'voluntaria_plantao'
         )
     );
@@ -164,8 +185,8 @@ alter table pessoa_atendida_identificacao force row level security;
 
 create policy pessoa_atendida_identificacao_isolamento on pessoa_atendida_identificacao
     using (
-        organizacao_id = current_setting('app.current_organizacao_id', true)::uuid
-        and current_setting('app.current_papel', true) in (
+        organizacao_id = app_current_organizacao_id()
+        and app_current_papel() in (
             'coordenacao_administracao', 'equipe_tecnica'
         )
     );
