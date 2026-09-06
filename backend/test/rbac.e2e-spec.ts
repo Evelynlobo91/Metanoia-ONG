@@ -20,6 +20,7 @@ process.env.DATABASE_URL_RUNTIME = `postgres://app_runtime:apenas_para_teste_loc
 process.env.JWT_ACCESS_SECRET = 'segredo-teste-access';
 process.env.JWT_REFRESH_SECRET = 'segredo-teste-refresh';
 process.env.LOGIN_THROTTLE_LIMIT = '1000';
+process.env.PGCRYPTO_KEY = 'chave-teste-pgcrypto';
 
 import { AppModule } from '../src/app.module';
 
@@ -102,7 +103,7 @@ describe('RBAC (#8) — matriz de permissões e isolamento entre organizações'
     pessoaAId = pessoaA.rows[0].id;
     await admin.query(
       `insert into pessoa_atendida_identificacao (pessoa_atendida_id, organizacao_id, nome_real_cifrado, cpf_cifrado)
-       values ($1, $2, pgp_sym_encrypt('Nome Real', 'chave-teste'), pgp_sym_encrypt('000.000.000-00', 'chave-teste'))`,
+       values ($1, $2, pgp_sym_encrypt('Nome Real', 'chave-teste-pgcrypto'), pgp_sym_encrypt('000.000.000-00', 'chave-teste-pgcrypto'))`,
       [pessoaAId, orgAId],
     );
 
@@ -172,8 +173,8 @@ describe('RBAC (#8) — matriz de permissões e isolamento entre organizações'
         .get(`/pessoas/${pessoaAId}/identificacao`)
         .set('Authorization', `Bearer ${tokens.coordA}`);
       expect(res.status).toBe(200);
-      expect(res.body.tem_nome).toBe(true);
-      expect(res.body.tem_cpf).toBe(true);
+      expect(res.body.nome_real).toBe('Nome Real');
+      expect(res.body.cpf).toBe('000.000.000-00');
     });
 
     it('equipe técnica acessa a identificação', async () => {

@@ -157,6 +157,14 @@ select assert_eq('voluntária A NÃO vê nenhuma linha de identificação', 0,
     (select count(*) from pessoa_atendida_identificacao));
 select assert_eq('voluntária A vê só a própria conta em usuario (não as outras 3)', 1,
     (select count(*) from usuario));
+
+-- Voluntária só tem política de SELECT em pessoa_atendida (ver #9,
+-- migration 0005) — este UPDATE deve afetar 0 linhas silenciosamente, nunca
+-- alterar o codinome existente.
+update pessoa_atendida set codinome = 'Tentativa de edição pela voluntária'
+ where organizacao_id = :'org_a_id'::uuid;
+select assert_eq('UPDATE de voluntária em pessoa_atendida não afeta nenhuma linha (só leitura permitida)', 0,
+    (select count(*) from pessoa_atendida where codinome = 'Tentativa de edição pela voluntária'));
 commit;
 
 -- =============================================================================
