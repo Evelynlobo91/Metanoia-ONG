@@ -281,8 +281,10 @@ reset role;
 set role app_onboarding;
 
 begin;
-insert into organizacao (nome, slug, tipo_organizacao_id, status)
-values ('Organização Onboarding (teste)', 'org-onboarding-teste', :'tipo_generico_id', 'pendente')
+-- email_confirmacao_token_hash sempre presente aqui, tal como o app real
+-- (OnboardingService.criarOrganizacao) sempre grava.
+insert into organizacao (nome, slug, tipo_organizacao_id, status, email_confirmacao_token_hash, email_confirmacao_expira_em)
+values ('Organização Onboarding (teste)', 'org-onboarding-teste', :'tipo_generico_id', 'pendente', 'hash-onboarding-teste', now() + interval '24 hours')
 returning id \gset org_onboarding_
 
 insert into usuario (organizacao_id, email, senha_hash, nome, papel)
@@ -305,6 +307,15 @@ exception
         raise notice 'OK: app_onboarding não tem acesso a pessoa_atendida (sem GRANT nessa tabela)';
 end;
 $do$;
+
+-- Regressão do bug de #40/migration 0009: ativar a organização não pode
+-- deixá-la permanentemente visível a app_onboarding — a função SECURITY
+-- DEFINER faz a transição, mas a policy de SELECT de app_onboarding continua
+-- exigindo status = 'pendente', então a linha deve sumir da visão dela no
+-- mesmo instante em que vira 'ativa'.
+select * from ativar_organizacao_onboarding('hash-onboarding-teste');
+select assert_eq('organização ativada deixa de ser visível a app_onboarding imediatamente', 0,
+    (select count(*) from organizacao where slug = 'org-onboarding-teste'));
 commit;
 
 reset role;

@@ -106,15 +106,18 @@ export class OnboardingService {
     return { organizacaoId, slug, tokenConfirmacaoDev: tokenConfirmacao };
   }
 
+  /**
+   * Roda via função SECURITY DEFINER (ver migration 0009) em vez de um
+   * UPDATE direto: app_onboarding não pode ganhar visibilidade sobre uma
+   * organização depois que ela vira 'ativa' (invariante de menor privilégio
+   * testado desde #40/0007), mas o Postgres exige que a linha resultante de
+   * um UPDATE satisfaça alguma policy de SELECT do executor — a função
+   * bypassa RLS de propósito, estreitamente, só para esta transição.
+   */
   async verificarEmail(dto: VerificarEmailDto) {
     const tokenHash = this.hashToken(dto.token);
     const { rows } = await this.onboardingPool.query<{ id: string; slug: string }>(
-      `update organizacao
-          set status = 'ativa', email_confirmacao_token_hash = null, email_confirmacao_expira_em = null
-        where email_confirmacao_token_hash = $1
-          and email_confirmacao_expira_em > now()
-          and status = 'pendente'
-        returning id, slug`,
+      `select id, slug from ativar_organizacao_onboarding($1)`,
       [tokenHash],
     );
     if (rows.length === 0) {
