@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError } from '../../lib/api';
 
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const sessaoExpirada = (location.state as { motivo?: string } | null)?.motivo === 'sessao-expirada';
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [codigoMfa, setCodigoMfa] = useState('');
@@ -36,6 +38,7 @@ export function LoginPage() {
     <div className="pagina">
       <div className="cartao">
         <h1>Entrar</h1>
+        {sessaoExpirada && !erro && <p className="erro">Sua sessão expirou — entre novamente.</p>}
         {erro && (
           <p className="erro">
             {erro}
