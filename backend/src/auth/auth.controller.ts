@@ -2,6 +2,8 @@ import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { TenantContextService } from '../database/tenant-context.service';
 import { AuthService } from './auth.service';
+import { ConfirmarMfaDto } from './dto/confirmar-mfa.dto';
+import { IniciarMfaDto } from './dto/iniciar-mfa.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -25,6 +27,20 @@ export class AuthController {
   @Post('login')
   async login(@Body() dto: LoginDto) {
     return this.authService.login(dto.email, dto.senha, dto.codigoMfa, this.tenantContext);
+  }
+
+  // Reautentica com e-mail/senha (nenhum token de sessão existe ainda para
+  // um perfil administrativo sem MFA — ver AuthService.iniciarConfiguracaoMfa).
+  @Throttle({ default: { limit: LOGIN_THROTTLE_LIMIT, ttl: 60_000 } })
+  @Post('mfa/iniciar-configuracao')
+  async iniciarConfiguracaoMfa(@Body() dto: IniciarMfaDto) {
+    return this.authService.iniciarConfiguracaoMfa(dto.email, dto.senha);
+  }
+
+  @Throttle({ default: { limit: LOGIN_THROTTLE_LIMIT, ttl: 60_000 } })
+  @Post('mfa/confirmar-configuracao')
+  async confirmarConfiguracaoMfa(@Body() dto: ConfirmarMfaDto) {
+    return this.authService.confirmarConfiguracaoMfa(dto.email, dto.senha, dto.codigo);
   }
 
   @Post('refresh')

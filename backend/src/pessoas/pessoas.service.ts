@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantClaims, TenantContextService } from '../database/tenant-context.service';
 import { AtualizarPessoaDto } from './dto/atualizar-pessoa.dto';
 import { CriarPessoaDto } from './dto/criar-pessoa.dto';
@@ -32,6 +32,16 @@ export class PessoasService {
   async criar(claims: TenantClaims, dto: CriarPessoaDto) {
     await this.tenantContext.begin(claims);
     try {
+      // Checagem explícita (mensagem 403 limpa) além do RLS (#40, migration
+      // 0008), que rejeitaria o INSERT de qualquer forma — mas com um erro
+      // de banco não tratado, não um HttpException legível.
+      const org = await this.tenantContext.query<{ status: string }>('select status from organizacao where id = $1', [
+        claims.organizacaoId,
+      ]);
+      if (org.rows[0]?.status !== 'ativa') {
+        throw new ForbiddenException('Organização ainda não confirmou o e-mail — conclua o onboarding primeiro');
+      }
+
       const { rows } = await this.tenantContext.query<{ id: string; codinome: string; status: string }>(
         `insert into pessoa_atendida (organizacao_id, codinome, vaga_id)
          values ($1, $2, $3)

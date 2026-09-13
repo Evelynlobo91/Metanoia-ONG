@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -10,7 +11,7 @@ import { createHash, randomUUID } from 'crypto';
 import { Pool } from 'pg';
 import { AUTH_SERVICE_POOL } from '../database/database.tokens';
 import { TenantContextService } from '../database/tenant-context.service';
-import { PAPEIS_COM_MFA_OBRIGATORIO, verificarCodigoMfa } from './mfa.util';
+import { gerarSegredoMfa, PAPEIS_COM_MFA_OBRIGATORIO, verificarCodigoMfa } from './mfa.util';
 
 const MAX_TENTATIVAS_FALHAS = 5;
 const BLOQUEIO_MINUTOS = 15;
@@ -65,37 +66,13 @@ export class AuthService {
    * tokens pertencem, e é nesse momento que abrimos o contexto de tenant.
    */
   async login(email: string, senha: string, codigoMfa: string | undefined, tenantContext: TenantContextService): Promise<ParDeTokens> {
-    const { rows } = await this.authPool.query<UsuarioLinha>(
-      `select id, organizacao_id, senha_hash, papel, mfa_habilitado, mfa_secret, status,
-              tentativas_login_falhas, bloqueado_ate
-         from usuario
-        where email = $1`,
-      [email],
-    );
-    const usuario = rows[0];
-
-    // Mensagem genérica sempre que a causa é "usuário não existe" ou "senha
-    // errada" — não distinguir os dois, para não permitir enumeração de
-    // e-mails cadastrados.
-    if (!usuario || usuario.status !== 'ativo') {
-      throw new UnauthorizedException('Credenciais inválidas');
-    }
-
-    if (usuario.bloqueado_ate && new Date(usuario.bloqueado_ate).getTime() > Date.now()) {
-      throw new ForbiddenException(
-        'Conta temporariamente bloqueada por tentativas de login inválidas. Tente novamente mais tarde.',
-      );
-    }
-
-    const senhaValida = await argon2.verify(usuario.senha_hash, senha);
-    if (!senhaValida) {
-      await this.registrarTentativaFalha(usuario);
-      throw new UnauthorizedException('Credenciais inválidas');
-    }
+    const usuario = await this.buscarEValidarSenha(email, senha);
 
     if (PAPEIS_COM_MFA_OBRIGATORIO.has(usuario.papel)) {
       if (!usuario.mfa_habilitado || !usuario.mfa_secret) {
-        throw new ForbiddenException('MFA obrigatório para este perfil ainda não está configurado nesta conta');
+        throw new ForbiddenException(
+          'MFA obrigatório para este perfil ainda não está configurado nesta conta — use /auth/mfa/iniciar-configuracao',
+        );
       }
       if (!codigoMfa) {
         throw new UnauthorizedException('Código MFA obrigatório para este perfil');
@@ -121,6 +98,71 @@ export class AuthService {
       await tenantContext.rollback();
       throw erro;
     }
+  }
+
+  /**
+   * Bootstrap de MFA (#40): uma conta administrativa recém-criada pelo
+   * onboarding self-service ainda não tem MFA habilitado, e login() recusa
+   * autenticar perfis administrativos sem ele — sem este par de endpoints a
+   * administradora ficaria trancada para fora da própria conta. Reautentica
+   * com e-mail/senha em vez de usar um token de sessão (nenhum existe ainda
+   * nesse ponto), gera um segredo TOTP novo e só o habilita de fato depois
+   * de confirmar um código válido gerado a partir dele.
+   */
+  async iniciarConfiguracaoMfa(email: string, senha: string): Promise<{ segredo: string; otpauthUrl: string }> {
+    const usuario = await this.buscarEValidarSenha(email, senha);
+    if (usuario.mfa_habilitado) {
+      throw new ForbiddenException('MFA já está configurado para esta conta — use o código atual para entrar');
+    }
+    const segredo = gerarSegredoMfa();
+    await this.authPool.query('update usuario set mfa_secret = $2 where id = $1', [usuario.id, segredo]);
+    const otpauthUrl = `otpauth://totp/Metanoia:${encodeURIComponent(email)}?secret=${segredo}&issuer=Metanoia`;
+    return { segredo, otpauthUrl };
+  }
+
+  async confirmarConfiguracaoMfa(email: string, senha: string, codigo: string): Promise<{ ok: true }> {
+    const usuario = await this.buscarEValidarSenha(email, senha);
+    if (usuario.mfa_habilitado) {
+      throw new ForbiddenException('MFA já está configurado para esta conta');
+    }
+    if (!usuario.mfa_secret) {
+      throw new BadRequestException('Configuração de MFA ainda não foi iniciada — use /auth/mfa/iniciar-configuracao');
+    }
+    if (!verificarCodigoMfa(usuario.mfa_secret, codigo)) {
+      throw new UnauthorizedException('Código MFA inválido');
+    }
+    await this.authPool.query('update usuario set mfa_habilitado = true where id = $1', [usuario.id]);
+    return { ok: true };
+  }
+
+  /** Localiza por e-mail, checa status/bloqueio, verifica a senha — compartilhado entre login() e o bootstrap de MFA. Nunca distingue "não existe" de "senha errada" na mensagem (evita enumeração de contas). */
+  private async buscarEValidarSenha(email: string, senha: string): Promise<UsuarioLinha> {
+    const { rows } = await this.authPool.query<UsuarioLinha>(
+      `select id, organizacao_id, senha_hash, papel, mfa_habilitado, mfa_secret, status,
+              tentativas_login_falhas, bloqueado_ate
+         from usuario
+        where email = $1`,
+      [email],
+    );
+    const usuario = rows[0];
+
+    if (!usuario || usuario.status !== 'ativo') {
+      throw new UnauthorizedException('Credenciais inválidas');
+    }
+
+    if (usuario.bloqueado_ate && new Date(usuario.bloqueado_ate).getTime() > Date.now()) {
+      throw new ForbiddenException(
+        'Conta temporariamente bloqueada por tentativas de login inválidas. Tente novamente mais tarde.',
+      );
+    }
+
+    const senhaValida = await argon2.verify(usuario.senha_hash, senha);
+    if (!senhaValida) {
+      await this.registrarTentativaFalha(usuario);
+      throw new UnauthorizedException('Credenciais inválidas');
+    }
+
+    return usuario;
   }
 
   private async registrarTentativaFalha(usuario: UsuarioLinha): Promise<void> {

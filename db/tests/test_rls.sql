@@ -103,6 +103,18 @@ insert into pessoa_atendida_identificacao (pessoa_atendida_id, organizacao_id, n
 values (:'pessoa_b_id', :'org_b_id', pgp_sym_encrypt('Nome Real B', 'chave-teste'))
 returning id \gset ident_b_
 
+-- Organização C: ainda PENDENTE (e-mail não confirmado) — usada só para
+-- provar o critério de aceite de #40 (ver 0008): uma organização pendente
+-- não consegue gravar dado sensível/operacional, mesmo com uma coordenação
+-- autenticada e dentro do seu próprio organizacao_id.
+insert into organizacao (nome, slug, tipo_organizacao_id, status)
+values ('Organização C pendente (teste)', 'org-c-pendente-teste', :'tipo_generico_id', 'pendente')
+returning id \gset org_c_
+
+insert into usuario (organizacao_id, email, senha_hash, nome, papel)
+values (:'org_c_id', 'coord.c@teste.local', 'x', 'Coord C', 'coordenacao_administracao')
+returning id \gset c_coord_
+
 -- A partir daqui, todas as queries rodam como app_runtime (dona das tabelas,
 -- não superusuária) — exatamente o papel que a aplicação teria em produção.
 set role app_runtime;
@@ -277,10 +289,12 @@ insert into usuario (organizacao_id, email, senha_hash, nome, papel)
 values (:'org_onboarding_id', 'coord.onboarding@teste.local', 'x', 'Coord Onboarding', 'coordenacao_administracao')
 returning id \gset admin_onboarding_
 
-select assert_eq('app_onboarding só enxerga a própria organização pendente, não as já ativas (A e B)', 1,
-    (select count(*) from organizacao));
+select assert_eq('app_onboarding não enxerga nenhuma organização já ativa (A e B)', 0,
+    (select count(*) from organizacao where slug in ('org-a-teste', 'org-b-teste')));
+select assert_eq('app_onboarding enxerga a organização pendente que acabou de criar', 1,
+    (select count(*) from organizacao where slug = 'org-onboarding-teste'));
 select assert_eq('app_onboarding enxerga a usuária que acabou de criar', 1,
-    (select count(*) from usuario));
+    (select count(*) from usuario where email = 'coord.onboarding@teste.local'));
 
 do $do$
 begin
@@ -296,6 +310,38 @@ commit;
 reset role;
 select assert_eq('organização criada por app_onboarding existe (visível ao superusuário/dono)', 1,
     (select count(*) from organizacao where slug = 'org-onboarding-teste'));
+
+-- =============================================================================
+-- 9. Organização pendente (C): coordenação autenticada, dentro do próprio
+--    organizacao_id, ainda assim não consegue criar pessoa_atendida nem vaga
+--    enquanto a organização não estiver `ativa` (ver #40, migration 0008).
+-- =============================================================================
+set role app_runtime;
+begin;
+set local app.current_organizacao_id = :'org_c_id';
+set local app.current_usuario_id = :'c_coord_id';
+set local app.current_papel = 'coordenacao_administracao';
+
+do $do$
+begin
+    insert into pessoa_atendida (organizacao_id, codinome) values (current_setting('app.current_organizacao_id')::uuid, 'Não deveria existir');
+    raise exception 'FALHOU: coordenação de organização pendente conseguiu criar pessoa_atendida';
+exception
+    when insufficient_privilege then
+        raise notice 'OK: organização pendente não consegue criar pessoa_atendida, mesmo com coordenação autenticada';
+end;
+$do$;
+
+do $do$
+begin
+    insert into vaga (organizacao_id, identificador) values (current_setting('app.current_organizacao_id')::uuid, 'Não deveria existir');
+    raise exception 'FALHOU: coordenação de organização pendente conseguiu criar vaga';
+exception
+    when insufficient_privilege then
+        raise notice 'OK: organização pendente não consegue criar vaga, mesmo com coordenação autenticada';
+end;
+$do$;
+commit;
 
 -- =============================================================================
 -- Fim: volta a ser a role de conexão original antes de encerrar a sessão.
