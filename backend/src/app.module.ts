@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
 import { PessoasModule } from './pessoas/pessoas.module';
 import { VagasModule } from './vagas/vagas.module';
 
@@ -15,6 +16,7 @@ import { VagasModule } from './vagas/vagas.module';
     AuthModule,
     PessoasModule,
     VagasModule,
+    OnboardingModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

@@ -20,8 +20,7 @@ PGPORT_TEST=5432 npm test
 
 Ver `/db/migrations/0004_autenticacao.sql` e o [ADR 0001](../docs/adr/0001-multi-tenancy-e-autonomia.md) para o raciocínio completo.
 
-## Pendências (fora do escopo desta issue)
+## Pendências
 
-- Endpoint de habilitação de MFA (gerar/associar segredo TOTP a uma conta) — hoje o schema já suporta (`mfa_secret`), mas o fluxo de configuração ainda não tem endpoint; contas administrativas precisam ser semeadas com MFA já habilitado.
 - Provisionar as roles de banco (`app_runtime`, `app_auth_service`, `app_onboarding`) com senha real por ambiente via secret manager — `/db/roles.sql` usa placeholders de desenvolvimento (#32).
-- Onboarding (#40) ainda não implementado — este backend cobre só autenticação.
+- Onboarding (#40): o e-mail de confirmação ainda não é enviado de verdade — o token volta na própria resposta de `POST /organizacoes` (ver `TODO` em `onboarding.service.ts`). Não pode ir para produção assim; falta integrar um provedor de e-mail.
