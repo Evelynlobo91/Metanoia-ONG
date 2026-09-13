@@ -26,6 +26,13 @@ function extrairMensagem(corpo: any, status: number): string {
   return `Erro ${status}`;
 }
 
+export const EVENTO_SESSAO_EXPIRADA = 'metanoia:sessao-expirada';
+
+/** AuthProvider escuta este evento para limpar a sessão e redirecionar ao login — dispensa cada tela tratar 401 individualmente. */
+function dispararSessaoExpirada(): void {
+  window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
+}
+
 async function requisicaoBruta(path: string, opcoes: Opcoes, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -66,6 +73,13 @@ export async function apiFetch<T>(path: string, opcoes: Opcoes = {}): Promise<T>
     if (token) {
       resposta = await requisicaoBruta(path, opcoes, token);
     }
+  }
+
+  // Ainda 401 depois da tentativa de renovação (ou sem refreshToken salvo):
+  // a sessão não é mais válida — avisa o AuthProvider para limpar e redirecionar,
+  // em vez de deixar cada tela lidar com o 401 cru por conta própria.
+  if (usaAuth && resposta.status === 401) {
+    dispararSessaoExpirada();
   }
 
   if (!resposta.ok) {
