@@ -2,23 +2,23 @@ import { IsEmail, IsOptional, IsString, IsUUID, Matches, MinLength } from 'class
 
 export class CriarOrganizacaoDto {
   @IsString()
-  @MinLength(1)
+  @MinLength(1, { message: 'Informe o nome da organização' })
   nome!: string;
 
   @IsOptional()
   @IsString()
   @Matches(/^[a-z0-9](-?[a-z0-9])*$/, {
-    message: 'slug deve conter só letras minúsculas, números e hífen (não podem ser no começo/fim nem duplos)',
+    message: 'Slug deve conter só letras minúsculas, números e hífen (não podem ser no começo/fim nem duplos)',
   })
   slug?: string;
 
-  @IsUUID()
+  @IsUUID(undefined, { message: 'Selecione um tipo de organização válido' })
   tipoOrganizacaoId!: string;
 
-  @IsEmail()
+  @IsEmail({}, { message: 'Informe um e-mail válido' })
   email!: string;
 
   @IsString()
-  @MinLength(1)
+  @MinLength(1, { message: 'Informe uma senha' })
   senha!: string;
 }
