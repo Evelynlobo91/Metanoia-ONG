@@ -181,6 +181,21 @@ describe('Usuários/voluntárias (#11)', () => {
     expect(edicao.status).toBe(404);
   });
 
+  it('equipe técnica não consegue editar (PATCH) conta de outra pessoa — endpoint restrito a Coordenação (#13)', async () => {
+    const res = await request(app.getHttpServer())
+      .patch(`/usuarios/${novaVoluntariaId}`)
+      .set('Authorization', `Bearer ${tokenEquipeA}`)
+      .send({ nome: 'Tentativa indevida' });
+    expect(res.status).toBe(403);
+  });
+
+  it('equipe técnica não consegue desativar conta — endpoint restrito a Coordenação (#13)', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/usuarios/${novaVoluntariaId}/desativar`)
+      .set('Authorization', `Bearer ${tokenEquipeA}`);
+    expect(res.status).toBe(403);
+  });
+
   it('coordenação edita o perfil de acesso da voluntária', async () => {
     const res = await request(app.getHttpServer())
       .patch(`/usuarios/${novaVoluntariaId}`)

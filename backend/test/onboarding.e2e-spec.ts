@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import * as argon2 from 'argon2';
 import { authenticator } from 'otplib';
 import { Client } from 'pg';
 import request = require('supertest');
@@ -201,6 +202,31 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
         .set('Authorization', `Bearer ${accessToken}`)
         .send({ codinome: 'Agora sim' });
       expect(res.status).toBe(201);
+    });
+
+    it('equipe técnica não consegue gravar termos nem concluir onboarding — endpoints restritos a Coordenação (#13)', async () => {
+      const senhaEquipe = 'Senha-Forte-Equipe-123!';
+      await admin.query(
+        `insert into usuario (organizacao_id, email, senha_hash, nome, papel)
+         values ($1, 'equipe@casa-exemplo.local', $2, 'Equipe', 'equipe_tecnica')`,
+        [organizacaoId, await argon2.hash(senhaEquipe)],
+      );
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'equipe@casa-exemplo.local', senha: senhaEquipe });
+      expect(login.status).toBe(201);
+      const tokenEquipe = login.body.accessToken;
+
+      const termos = await request(app.getHttpServer())
+        .put(`/organizacoes/${organizacaoId}/termos`)
+        .set('Authorization', `Bearer ${tokenEquipe}`)
+        .send({ termos: { pessoa_atendida_singular: 'Tentativa indevida' } });
+      expect(termos.status).toBe(403);
+
+      const concluir = await request(app.getHttpServer())
+        .post(`/organizacoes/${organizacaoId}/concluir-onboarding`)
+        .set('Authorization', `Bearer ${tokenEquipe}`);
+      expect(concluir.status).toBe(403);
     });
 
     it('coordenação grava os termos de terminologia da organização', async () => {

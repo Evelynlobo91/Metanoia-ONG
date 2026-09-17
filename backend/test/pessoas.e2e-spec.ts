@@ -227,6 +227,14 @@ describe('Cadastro de acolhidas (#9) — CRUD e cifragem real', () => {
     expect(get.status).toBe(403);
   });
 
+  it('voluntária não consegue atualizar (PATCH) a ficha — endpoint restrito a Coordenação/Equipe técnica (#13)', async () => {
+    const res = await request(app.getHttpServer())
+      .patch(`/pessoas/${pessoaId}`)
+      .set('Authorization', `Bearer ${tokenVolA}`)
+      .send({ codinome: 'Tentativa indevida de edição' });
+    expect(res.status).toBe(403);
+  });
+
   it('atualiza o status da ficha para desligada', async () => {
     const res = await request(app.getHttpServer())
       .patch(`/pessoas/${pessoaId}`)
