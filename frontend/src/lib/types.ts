@@ -65,3 +65,10 @@ export interface Usuario {
   status: 'ativo' | 'desativado';
   criado_em: string;
 }
+
+export interface ConfiguracaoOrganizacao {
+  id: string;
+  nome: string;
+  logoDisponivel: boolean;
+  capaDisponivel: boolean;
+}

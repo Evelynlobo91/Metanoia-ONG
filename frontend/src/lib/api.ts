@@ -1,6 +1,6 @@
 import { lerSessao, limparSessao, salvarSessao } from './session';
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
 export class ApiError extends Error {
   status: number;
@@ -33,13 +33,20 @@ function dispararSessaoExpirada(): void {
   window.dispatchEvent(new Event(EVENTO_SESSAO_EXPIRADA));
 }
 
+/** FormData (upload de arquivo) nunca é serializado nem ganha Content-Type manual — o browser define o boundary do multipart sozinho. */
+function ehFormData(body: unknown): body is FormData {
+  return typeof FormData !== 'undefined' && body instanceof FormData;
+}
+
 async function requisicaoBruta(path: string, opcoes: Opcoes, token: string | null): Promise<Response> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {};
+  const usaFormData = ehFormData(opcoes.body);
+  if (!usaFormData) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return fetch(`${API_URL}${path}`, {
     method: opcoes.method ?? 'GET',
     headers,
-    body: opcoes.body !== undefined ? JSON.stringify(opcoes.body) : undefined,
+    body: opcoes.body === undefined ? undefined : usaFormData ? (opcoes.body as FormData) : JSON.stringify(opcoes.body),
   });
 }
 
