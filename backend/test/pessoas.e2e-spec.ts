@@ -110,6 +110,51 @@ describe('Cadastro de acolhidas (#9) — CRUD e cifragem real', () => {
     pessoaId = res.body.id;
   });
 
+  /**
+   * Achado da revisão de controle de acesso (#28): `pessoa_atendida.vaga_id`
+   * é uma foreign key comum, não filtrada por RLS — antes desta correção,
+   * era possível vincular a ficha diretamente a uma vaga de OUTRA
+   * organização enviando `vagaId` no corpo, sem passar pelas checagens de
+   * POST /vagas/:id/ocupar. Prova que o campo agora é ignorado nas duas
+   * rotas (o vínculo só existe através de /vagas/:id/ocupar).
+   */
+  it('vagaId no corpo de POST /pessoas é ignorado, mesmo apontando para vaga de outra organização', async () => {
+    const vagaDeOutraOrg = await admin.query(
+      `insert into vaga (organizacao_id, identificador) values ($1, 'Vaga sigilosa de B') returning id`,
+      [orgBId],
+    );
+
+    const res = await request(app.getHttpServer())
+      .post('/pessoas')
+      .set('Authorization', `Bearer ${tokenCoordA}`)
+      .send({ codinome: 'Tentativa de vínculo cross-tenant', vagaId: vagaDeOutraOrg.rows[0].id });
+    expect(res.status).toBe(201);
+
+    const linha = await admin.query('select vaga_id from pessoa_atendida where id = $1', [res.body.id]);
+    expect(linha.rows[0].vaga_id).toBeNull();
+  });
+
+  it('vagaId no corpo de PATCH /pessoas/:id também é ignorado', async () => {
+    const ficha = await request(app.getHttpServer())
+      .post('/pessoas')
+      .set('Authorization', `Bearer ${tokenCoordA}`)
+      .send({ codinome: 'Ficha para tentativa de PATCH' });
+
+    const vagaDeOutraOrg = await admin.query(
+      `insert into vaga (organizacao_id, identificador) values ($1, 'Vaga sigilosa de B 2') returning id`,
+      [orgBId],
+    );
+
+    const res = await request(app.getHttpServer())
+      .patch(`/pessoas/${ficha.body.id}`)
+      .set('Authorization', `Bearer ${tokenCoordA}`)
+      .send({ vagaId: vagaDeOutraOrg.rows[0].id });
+    expect(res.status).toBe(200);
+
+    const linha = await admin.query('select vaga_id from pessoa_atendida where id = $1', [ficha.body.id]);
+    expect(linha.rows[0].vaga_id).toBeNull();
+  });
+
   it('voluntária não consegue criar ficha', async () => {
     const res = await request(app.getHttpServer())
       .post('/pessoas')

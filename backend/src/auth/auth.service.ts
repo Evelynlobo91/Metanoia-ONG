@@ -19,11 +19,27 @@ const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL = '30d';
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * Achado da revisão de controle de acesso (#28): antes, a ausência da
+ * variável de ambiente caía silenciosamente num segredo padrão fixo no
+ * código-fonte (público, portanto) — se algum ambiente (produção incluída)
+ * subisse sem a variável configurada, qualquer pessoa poderia forjar um
+ * token válido com qualquer papel/organização, inclusive `platform_admin`.
+ * Falha rápido e alto em vez disso: nenhum ambiente, nem dev, roda sem um
+ * segredo explícito (todos os specs de e2e já definem as duas variáveis).
+ */
+function segredoObrigatorio(nomeVariavel: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET'): string {
+  const segredo = process.env[nomeVariavel];
+  if (!segredo) {
+    throw new Error(`${nomeVariavel} não configurado — nunca use um segredo padrão para assinar tokens`);
+  }
+  return segredo;
+}
 function segredoAcesso(): string {
-  return process.env.JWT_ACCESS_SECRET ?? 'apenas_para_dev_troque_em_producao_access';
+  return segredoObrigatorio('JWT_ACCESS_SECRET');
 }
 function segredoRefresh(): string {
-  return process.env.JWT_REFRESH_SECRET ?? 'apenas_para_dev_troque_em_producao_refresh';
+  return segredoObrigatorio('JWT_REFRESH_SECRET');
 }
 
 interface UsuarioLinha {
@@ -177,6 +193,16 @@ export class AuthService {
     );
   }
 
+  /**
+   * Achado da revisão de controle de acesso (#28): esta função reemitia o
+   * access token com o `papel`/`organizacaoId` gravados no refresh token no
+   * momento do LOGIN, nunca reconsultados depois — uma mudança de papel via
+   * PATCH /usuarios/:id (#11), incluindo um rebaixamento de privilégio, não
+   * tinha efeito nenhum sobre uma sessão já aberta por até 30 dias (o TTL do
+   * refresh token), só num login novo. Reconsulta o estado atual da conta
+   * aqui para que qualquer mudança de papel valha no próximo refresh (no
+   * máximo os 15min de vida do access token anterior), não no próximo login.
+   */
   async refresh(refreshToken: string, tenantContext: TenantContextService): Promise<ParDeTokens> {
     let claims: ClaimsRefresh;
     try {
@@ -185,7 +211,22 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token inválido ou expirado');
     }
 
-    await tenantContext.begin({ usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel });
+    const { rows: linhasUsuario } = await this.authPool.query<{
+      organizacao_id: string | null;
+      papel: string;
+      status: string;
+    }>('select organizacao_id, papel, status from usuario where id = $1', [claims.sub]);
+    const usuarioAtual = linhasUsuario[0];
+    if (!usuarioAtual || usuarioAtual.status !== 'ativo') {
+      throw new UnauthorizedException('Refresh token inválido ou expirado');
+    }
+    const claimsAtuais: Claims = {
+      usuarioId: claims.sub,
+      organizacaoId: usuarioAtual.organizacao_id,
+      papel: usuarioAtual.papel,
+    };
+
+    await tenantContext.begin(claimsAtuais);
     try {
       const tokenHash = this.hashToken(refreshToken);
       const { rows } = await tenantContext.query<{
@@ -219,11 +260,7 @@ export class AuthService {
 
       await tenantContext.query(`update sessao_refresh_token set revogado_em = now() where id = $1`, [sessao.id]);
 
-      const novoPar = await this.emitirParDeTokens(
-        { usuarioId: claims.sub, organizacaoId: claims.org, papel: claims.papel },
-        claims.familia,
-        tenantContext,
-      );
+      const novoPar = await this.emitirParDeTokens(claimsAtuais, claims.familia, tenantContext);
       await tenantContext.commit();
       return novoPar;
     } catch (erro) {
