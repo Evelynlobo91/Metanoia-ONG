@@ -5,6 +5,7 @@ import { AppShell } from './components/AppShell';
 import { ConfigurarMfaPage } from './pages/auth/ConfigurarMfaPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { HomePage } from './pages/HomePage';
+import { ConfiguracoesPage } from './pages/configuracoes/ConfiguracoesPage';
 import { ConcluirOnboardingPage } from './pages/onboarding/ConcluirOnboardingPage';
 import { CriarOrganizacaoPage } from './pages/onboarding/CriarOrganizacaoPage';
 import { TermosPage } from './pages/onboarding/TermosPage';
@@ -119,6 +120,15 @@ export function App() {
               element={
                 <RequireAuth papeis={['coordenacao_administracao']}>
                   <EditarUsuarioPage />
+                </RequireAuth>
+              }
+            />
+
+            <Route
+              path="/configuracoes"
+              element={
+                <RequireAuth papeis={['coordenacao_administracao']}>
+                  <ConfiguracoesPage />
                 </RequireAuth>
               }
             />

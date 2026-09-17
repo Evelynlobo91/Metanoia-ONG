@@ -40,8 +40,10 @@ erDiagram
         text nome
         text slug
         uuid tipo_organizacao_id FK
-        text logo_url
-        text capa_url
+        bytea logo_dados "reprocessada, sem EXIF — ver #38"
+        text logo_tipo_mime
+        bytea capa_dados "reprocessada, sem EXIF — ver #38"
+        text capa_tipo_mime
         text status
         smallint onboarding_etapa
         boolean onboarding_concluido
@@ -88,11 +90,13 @@ erDiagram
 
 `PESSOA_ATENDIDA` é o nome neutro no banco para o que a tela chama de "acolhida", "animal resgatado" ou "beneficiário" conforme o `dicionario_termos` da organização (#39) — o nome de tabela nunca aparece para quem usa o sistema.
 
+`logo_dados`/`capa_dados` (#38): guardados como `bytea` no próprio Postgres por decisão explícita, não no storage de objetos (MinIO/B2) cogitado originalmente na issue — não faz sentido introduzir esse storage só para duas imagens pequenas por organização antes de #19 (documentos jurídicos) precisar dele de verdade. Isolamento entre organizações já é garantido pela própria RLS de `organizacao`, sem depender de prefixo de pasta. Migrar para storage de objetos quando #19 existir é uma migration nova, não uma mudança de API.
+
 ## Classificação de sensibilidade
 
 | Campo | Classificação (LGPD) | Cifrado (pgcrypto) | Pseudonimizado |
 |---|---|---|---|
-| `organizacao.nome`, `slug`, `logo_url`, `capa_url` | Público | Não | — |
+| `organizacao.nome`, `slug`, `logo_dados`, `capa_dados` | Público (servido sem autenticação, ver #38) | Não | — |
 | `usuario.email` | Dado pessoal | Não (necessário para login/contato) | — |
 | `usuario.senha_hash` | Sensível de segurança | Hash (argon2), nunca reversível | — |
 | `pessoa_atendida.codinome` | Interno | Não | Sim — é o próprio pseudônimo |
