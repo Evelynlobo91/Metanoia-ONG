@@ -1,0 +1,114 @@
+name: CI
+
+# Issue #13 (MVP): suíte de testes rodando a cada PR, com cobertura mínima
+# aplicada pelo próprio jest (coverageThreshold em backend/jest.config.js).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  db-rls:
+    name: Suíte de RLS (db/tests/test_rls.sql)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instala cliente psql
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Aplica roles e schema (banco descartável, ver /db/README.md)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -c "create database metanoia_rls;"
+          psql -h localhost -U postgres -d metanoia_rls -v ON_ERROR_STOP=1 -f db/roles.sql
+          for f in db/migrations/*.sql; do
+            echo "== $f =="
+            psql -h localhost -U postgres -d metanoia_rls -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Roda a suíte de RLS
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d metanoia_rls -v ON_ERROR_STOP=1 -f db/tests/test_rls.sql
+
+  backend:
+    name: Backend — unitários, e2e e cobertura mínima
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instala dependências
+        working-directory: backend
+        run: npm ci
+
+      - name: Instala cliente psql
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Aplica roles e schema no banco de teste (ver /backend/README.md)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -c "create database metanoia_backend_test;"
+          psql -h localhost -U postgres -d metanoia_backend_test -v ON_ERROR_STOP=1 -f db/roles.sql
+          for f in db/migrations/*.sql; do
+            psql -h localhost -U postgres -d metanoia_backend_test -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Testes unitários + e2e, com cobertura mínima (#13)
+        working-directory: backend
+        env:
+          PGPORT_TEST: '5432'
+        run: npm run test:cov
+
+  frontend:
+    name: Frontend — typecheck e build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instala dependências
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build (tsc -b && vite build)
+        working-directory: frontend
+        run: npm run build

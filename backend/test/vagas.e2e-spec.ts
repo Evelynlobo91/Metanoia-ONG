@@ -187,6 +187,13 @@ describe('Vagas/leitos (#10)', () => {
     expect(res.status).toBe(409);
   });
 
+  it('voluntária não consegue liberar vaga — endpoint restrito a Coordenação/Equipe técnica (#13)', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`/vagas/${vagaId}/liberar`)
+      .set('Authorization', `Bearer ${tokenVolA}`);
+    expect(res.status).toBe(403);
+  });
+
   it('coordenação de outra organização não vê nem consegue ocupar/liberar a vaga da organização A', async () => {
     const listagem = await request(app.getHttpServer()).get('/vagas').set('Authorization', `Bearer ${tokenCoordB}`);
     expect(listagem.status).toBe(200);
