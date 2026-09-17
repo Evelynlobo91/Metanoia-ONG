@@ -43,10 +43,10 @@ export class PessoasService {
       }
 
       const { rows } = await this.tenantContext.query<{ id: string; codinome: string; status: string }>(
-        `insert into pessoa_atendida (organizacao_id, codinome, vaga_id)
-         values ($1, $2, $3)
+        `insert into pessoa_atendida (organizacao_id, codinome)
+         values ($1, $2)
          returning id, codinome, status`,
-        [claims.organizacaoId, dto.codinome, dto.vagaId ?? null],
+        [claims.organizacaoId, dto.codinome],
       );
       await this.tenantContext.commit();
       return rows[0];
@@ -62,11 +62,10 @@ export class PessoasService {
       const { rows } = await this.tenantContext.query<{ id: string; codinome: string; status: string }>(
         `update pessoa_atendida
             set codinome = coalesce($2, codinome),
-                status = coalesce($3, status),
-                vaga_id = coalesce($4, vaga_id)
+                status = coalesce($3, status)
           where id = $1
           returning id, codinome, status`,
-        [id, dto.codinome ?? null, dto.status ?? null, dto.vagaId ?? null],
+        [id, dto.codinome ?? null, dto.status ?? null],
       );
       await this.tenantContext.commit();
       if (rows.length === 0) {

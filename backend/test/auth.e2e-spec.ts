@@ -173,6 +173,52 @@ describe('Autenticação (#7) — e2e contra Postgres real', () => {
     expect(novoTambemMorto.status).toBe(401);
   });
 
+  /**
+   * Achado da revisão de controle de acesso (#28): refresh() reemitia o
+   * access token com o papel gravado no refresh token desde o LOGIN, nunca
+   * reconsultado depois — um rebaixamento de papel via PATCH /usuarios/:id
+   * (#11) não tinha efeito nenhum sobre uma sessão já aberta por até 30 dias.
+   */
+  it('refresh reflete uma mudança de papel imediatamente, não só num novo login', async () => {
+    const senhaHash = await argon2.hash(senhaValida);
+    await admin.query(
+      `insert into usuario (organizacao_id, email, senha_hash, nome, papel)
+       values ($1, 'papel-muda-e2e@org-a.local', $2, 'Papel Muda', 'equipe_tecnica')`,
+      [orgAId, senhaHash],
+    );
+    const login = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'papel-muda-e2e@org-a.local', senha: senhaValida });
+    expect(login.status).toBe(201);
+    const refreshTokenAntigo = login.body.refreshToken;
+
+    // simula o efeito de um PATCH /usuarios/:id rebaixando o perfil enquanto a sessão continua aberta
+    await admin.query(`update usuario set papel = 'voluntaria_plantao' where email = 'papel-muda-e2e@org-a.local'`);
+
+    const refresh = await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken: refreshTokenAntigo });
+    expect(refresh.status).toBe(201);
+    const payload = JSON.parse(Buffer.from(refresh.body.accessToken.split('.')[1], 'base64').toString('utf8'));
+    expect(payload.papel).toBe('voluntaria_plantao');
+  });
+
+  it('refresh rejeita o token de uma conta desativada nesse meio-tempo, mesmo antes do token expirar', async () => {
+    const senhaHash = await argon2.hash(senhaValida);
+    await admin.query(
+      `insert into usuario (organizacao_id, email, senha_hash, nome, papel)
+       values ($1, 'sera-desativada-e2e@org-a.local', $2, 'Será Desativada', 'equipe_tecnica')`,
+      [orgAId, senhaHash],
+    );
+    const login = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'sera-desativada-e2e@org-a.local', senha: senhaValida });
+    const refreshTokenAntigo = login.body.refreshToken;
+
+    await admin.query(`update usuario set status = 'desativado' where email = 'sera-desativada-e2e@org-a.local'`);
+
+    const refresh = await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken: refreshTokenAntigo });
+    expect(refresh.status).toBe(401);
+  });
+
   it('logout revoga o refresh token', async () => {
     const login = await request(app.getHttpServer()).post('/auth/login').send({ email: volAEmail, senha: senhaValida });
     const refreshToken = login.body.refreshToken;

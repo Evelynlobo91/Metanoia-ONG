@@ -13,6 +13,10 @@ PGPORT_TEST=5432 npm test
 
 `PGPORT_TEST` aponta para a porta do Postgres de teste (default 55432 nos testes, ajustar conforme o ambiente). Os specs em `/test` recriam seus próprios dados de teste a cada execução — rodar contra um banco descartável.
 
+## Variáveis de ambiente
+
+Ver `.env.example`. `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET` são obrigatórias em qualquer ambiente, dev incluído — sem valor padrão de propósito (achado da revisão de controle de acesso, #28): um ambiente subindo sem elas configuradas falha ao autenticar/renovar sessão, em vez de cair num segredo público conhecido no código-fonte, que permitiria forjar token de qualquer papel/organização.
+
 ## Duas roles de banco, por design
 
 - `app_auth_service`: só usada para localizar a conta por e-mail e contabilizar tentativas de login, antes de sabermos a organização — não enxerga nenhuma outra tabela.
