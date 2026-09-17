@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PessoasModule } from './pessoas/pessoas.module';
+import { UsuariosModule } from './usuarios/usuarios.module';
 import { VagasModule } from './vagas/vagas.module';
 
 @Module({
@@ -17,6 +18,7 @@ import { VagasModule } from './vagas/vagas.module';
     PessoasModule,
     VagasModule,
     OnboardingModule,
+    UsuariosModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

@@ -355,6 +355,91 @@ $do$;
 commit;
 
 -- =============================================================================
+-- 10. desativar_usuario (#11, migration 0010): só coordenação desativa contas
+--     da própria organização, e a desativação revoga toda sessão ativa da
+--     conta na mesma operação — sem isso a conta continuaria renovando
+--     access token via /auth/refresh mesmo depois de "desativada".
+-- =============================================================================
+set role app_runtime;
+
+-- Sessão ativa da voluntária A, simulada por um refresh token de verdade —
+-- inserida pela própria voluntária, única gravação que a policy de
+-- sessao_refresh_token (estritamente pessoal, ver 0004) permite aqui.
+begin;
+set local app.current_organizacao_id = :'org_a_id';
+set local app.current_usuario_id = :'a_vol_id';
+set local app.current_papel = 'voluntaria_plantao';
+
+insert into sessao_refresh_token (usuario_id, organizacao_id, token_hash, familia_id, expira_em)
+values (:'a_vol_id', :'org_a_id', 'hash-sessao-vol-a-teste', gen_random_uuid(), now() + interval '30 days');
+commit;
+
+-- 10.1 Coordenação de OUTRA organização não consegue desativar a voluntária de A.
+begin;
+set local app.current_organizacao_id = :'org_b_id';
+set local app.current_usuario_id = :'b_coord_id';
+set local app.current_papel = 'coordenacao_administracao';
+
+select assert_eq('coordenação de B não consegue desativar usuária de A (organizacao_id não bate)', 0,
+    (select count(*) from desativar_usuario(:'a_vol_id')));
+commit;
+
+begin;
+set local app.current_organizacao_id = :'org_a_id';
+set local app.current_usuario_id = :'a_coord_id';
+set local app.current_papel = 'coordenacao_administracao';
+
+select assert_eq('voluntária de A continua ativa após tentativa de desativação por outra organização', 1,
+    (select count(*) from usuario where id = :'a_vol_id' and status = 'ativo'));
+commit;
+
+-- 10.2 Só coordenação/administração pode desativar — equipe técnica não.
+begin;
+set local app.current_organizacao_id = :'org_a_id';
+set local app.current_usuario_id = :'a_equipe_id';
+set local app.current_papel = 'equipe_tecnica';
+
+-- id alvo aqui é irrelevante (e por isso nem precisa ser um id de verdade —
+-- psql não interpola :'nome' dentro de um corpo dollar-quoted, mesma
+-- observação da seção 6 acima): a função checa o papel de quem chama ANTES
+-- de tocar em p_usuario_id, então a exceção dispara de qualquer forma.
+do $do$
+begin
+    perform 1 from desativar_usuario(gen_random_uuid());
+    raise exception 'FALHOU: equipe técnica conseguiu desativar outra conta';
+exception
+    when others then
+        raise notice 'OK: equipe técnica bloqueada ao tentar desativar conta (%)', sqlerrm;
+end;
+$do$;
+commit;
+
+-- 10.3 Coordenação da própria organização desativa de fato — e a sessão ativa
+--      da voluntária é revogada na mesma operação.
+begin;
+set local app.current_organizacao_id = :'org_a_id';
+set local app.current_usuario_id = :'a_coord_id';
+set local app.current_papel = 'coordenacao_administracao';
+
+select assert_eq('coordenação de A desativa a voluntária de A (1 linha afetada)', 1,
+    (select count(*) from desativar_usuario(:'a_vol_id')));
+select assert_eq('conta da voluntária de A agora está desativada', 1,
+    (select count(*) from usuario where id = :'a_vol_id' and status = 'desativado'));
+
+-- Repetir a desativação de uma conta já desativada é um no-op (0 linhas), não erro.
+select assert_eq('desativar de novo uma conta já desativada não afeta nenhuma linha', 0,
+    (select count(*) from desativar_usuario(:'a_vol_id')));
+commit;
+
+-- sessao_refresh_token é estritamente pessoal (ver 0004) — nem a própria
+-- coordenação que desativou a conta enxerga a sessão da voluntária por RLS,
+-- então esta checagem roda como o dono das tabelas (bypassa RLS), do mesmo
+-- jeito que a checagem de organização ativada em #40 (seção 8 acima).
+reset role;
+select assert_eq('sessão da voluntária de A foi revogada junto com a desativação', 1,
+    (select count(*) from sessao_refresh_token where usuario_id = :'a_vol_id' and revogado_em is not null));
+
+-- =============================================================================
 -- Fim: volta a ser a role de conexão original antes de encerrar a sessão.
 -- =============================================================================
 reset role;

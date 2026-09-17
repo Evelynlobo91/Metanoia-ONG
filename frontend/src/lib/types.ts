@@ -45,3 +45,23 @@ export interface Vaga {
   status: 'disponivel' | 'ocupada';
   ocupante?: { id: string; codinome: string } | null;
 }
+
+/** Papéis que uma organização pode atribuir por conta própria — nunca platform_admin (ver ADR 0001). */
+export type PapelAtribuivel = Exclude<Papel, 'platform_admin'>;
+
+export const PAPEIS_ATRIBUIVEIS: PapelAtribuivel[] = [
+  'coordenacao_administracao',
+  'equipe_tecnica',
+  'voluntaria_plantao',
+  'financeiro_doacoes',
+];
+
+export interface Usuario {
+  id: string;
+  nome: string;
+  email: string;
+  telefone: string | null;
+  papel: Papel;
+  status: 'ativo' | 'desativado';
+  criado_em: string;
+}

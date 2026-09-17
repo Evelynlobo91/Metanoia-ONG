@@ -13,6 +13,9 @@ import { EditarPessoaPage } from './pages/pessoas/EditarPessoaPage';
 import { IdentificacaoPessoaPage } from './pages/pessoas/IdentificacaoPessoaPage';
 import { ListaPessoasPage } from './pages/pessoas/ListaPessoasPage';
 import { NovaPessoaPage } from './pages/pessoas/NovaPessoaPage';
+import { EditarUsuarioPage } from './pages/usuarios/EditarUsuarioPage';
+import { ListaUsuariosPage } from './pages/usuarios/ListaUsuariosPage';
+import { NovoUsuarioPage } from './pages/usuarios/NovoUsuarioPage';
 import { MapaVagasPage } from './pages/vagas/MapaVagasPage';
 import { NovaVagaPage } from './pages/vagas/NovaVagaPage';
 
@@ -91,6 +94,31 @@ export function App() {
               element={
                 <RequireAuth papeis={['coordenacao_administracao']}>
                   <NovaVagaPage />
+                </RequireAuth>
+              }
+            />
+
+            <Route
+              path="/usuarios"
+              element={
+                <RequireAuth papeis={['coordenacao_administracao']}>
+                  <ListaUsuariosPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/usuarios/nova"
+              element={
+                <RequireAuth papeis={['coordenacao_administracao']}>
+                  <NovoUsuarioPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/usuarios/:id"
+              element={
+                <RequireAuth papeis={['coordenacao_administracao']}>
+                  <EditarUsuarioPage />
                 </RequireAuth>
               }
             />
