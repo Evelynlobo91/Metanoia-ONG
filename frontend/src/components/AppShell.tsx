@@ -21,6 +21,7 @@ export function AppShell() {
             <NavLink to="/vagas">Vagas</NavLink>
             {identidade.papel === 'coordenacao_administracao' && (
               <>
+                <NavLink to="/usuarios">Voluntárias e equipe</NavLink>
                 <NavLink to="/onboarding/termos">Termos da organização</NavLink>
                 <NavLink to="/onboarding/concluir">Concluir onboarding</NavLink>
               </>
