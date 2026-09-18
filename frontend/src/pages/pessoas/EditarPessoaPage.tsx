@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 
 export function EditarPessoaPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const singular = useTermo('pessoa_atendida_singular', 'Pessoa acolhida');
   const [codinome, setCodinome] = useState('');
   const [status, setStatus] = useState<'ativo' | 'desligado' | ''>('');
   const [erro, setErro] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function EditarPessoaPage() {
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Editar pessoa acolhida</h1>
+        <h1>Editar {singular}</h1>
         {erro && <p className="erro">{erro}</p>}
         {ok && <p className="sucesso">Atualizado.</p>}
         <form onSubmit={enviar}>

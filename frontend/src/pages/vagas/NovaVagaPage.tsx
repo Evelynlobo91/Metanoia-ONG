@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 
 export function NovaVagaPage() {
   const navigate = useNavigate();
+  const singular = useTermo('vaga_singular', 'Vaga');
   const [identificador, setIdentificador] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -25,7 +27,7 @@ export function NovaVagaPage() {
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Nova vaga</h1>
+        <h1>Cadastrar {singular.toLowerCase()}</h1>
         <p className="subtitulo">Identificador do leito/espaço físico (ex.: "Quarto 2 - Cama B").</p>
         {erro && <p className="erro">{erro}</p>}
         <form onSubmit={enviar}>

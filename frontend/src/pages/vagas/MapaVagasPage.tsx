@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 import type { Pessoa, Vaga } from '../../lib/types';
 
 const PODE_GERENCIAR = new Set(['coordenacao_administracao', 'equipe_tecnica']);
 
 export function MapaVagasPage() {
   const { identidade } = useAuth();
+  const plural = useTermo('vaga_plural', 'Vagas');
+  const singular = useTermo('vaga_singular', 'Vaga');
   const [vagas, setVagas] = useState<Vaga[]>([]);
   const [pessoasDisponiveis, setPessoasDisponiveis] = useState<Pessoa[]>([]);
   const [erro, setErro] = useState<string | null>(null);
@@ -69,8 +72,8 @@ export function MapaVagasPage() {
   return (
     <div className="pagina larga">
       <div className="cabecalho-pagina">
-        <h1>Mapa de vagas</h1>
-        {podeGerenciar && <Link className="link-simples" to="/vagas/nova">+ Nova vaga</Link>}
+        <h1>Mapa de {plural.toLowerCase()}</h1>
+        {podeGerenciar && <Link className="link-simples" to="/vagas/nova">+ Cadastrar {singular.toLowerCase()}</Link>}
       </div>
       <div className="cartao">
         {erro && <p className="erro">{erro}</p>}

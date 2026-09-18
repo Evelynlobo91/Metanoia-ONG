@@ -1,70 +1,83 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { apiFetch, ApiError } from '../../lib/api';
 
-/** Edição livre de termos institucionais (chave/valor) da própria organização — só Coordenação/Administração (ver migration 0007). */
+const CAMPOS: Array<{ chave: string; rotulo: string }> = [
+  { chave: 'pessoa_atendida_singular', rotulo: 'Pessoa atendida (singular) — ex.: "Acolhida", "Animal resgatado"' },
+  { chave: 'pessoa_atendida_plural', rotulo: 'Pessoas atendidas (plural)' },
+  { chave: 'vaga_singular', rotulo: 'Vaga/leito (singular) — ex.: "Vaga/leito", "Baia/gaiola"' },
+  { chave: 'vaga_plural', rotulo: 'Vagas/leitos (plural)' },
+  { chave: 'equipe_interna', rotulo: 'Equipe interna — ex.: "Voluntárias", "Equipe"' },
+];
+
+/**
+ * Edita o dicionário de termos da organização (#2/#39). Pré-preenchido com o
+ * dicionário EFETIVO (GET /organizacoes/:id/termos: override quando existe,
+ * senão o valor padrão do tipo da organização) — nunca um formulário em
+ * branco, e a organização sempre revisa o que já está valendo antes de mudar
+ * qualquer coisa.
+ */
 export function TermosPage() {
   const { identidade } = useAuth();
-  const [linhas, setLinhas] = useState<{ chave: string; valor: string }[]>([{ chave: '', valor: '' }]);
+  const [valores, setValores] = useState<Record<string, string>>({});
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
-  const [carregando, setCarregando] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
 
-  function atualizarLinha(indice: number, campo: 'chave' | 'valor', valor: string) {
-    setLinhas((atual) => atual.map((linha, i) => (i === indice ? { ...linha, [campo]: valor } : linha)));
-  }
-
-  function adicionarLinha() {
-    setLinhas((atual) => [...atual, { chave: '', valor: '' }]);
-  }
-
-  function removerLinha(indice: number) {
-    setLinhas((atual) => atual.filter((_, i) => i !== indice));
-  }
+  useEffect(() => {
+    apiFetch<Record<string, string>>(`/organizacoes/${identidade!.organizacaoId}/termos`)
+      .then(setValores)
+      .catch((e) => setErro(e instanceof ApiError ? e.message : 'Erro ao carregar termos atuais'))
+      .finally(() => setCarregando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
     setErro(null);
     setOk(false);
-    setCarregando(true);
+    setSalvando(true);
     try {
-      const termos = Object.fromEntries(
-        linhas.filter((linha) => linha.chave.trim().length > 0).map((linha) => [linha.chave.trim(), linha.valor]),
-      );
-      await apiFetch(`/organizacoes/${identidade!.organizacaoId}/termos`, { method: 'PUT', body: { termos } });
+      await apiFetch(`/organizacoes/${identidade!.organizacaoId}/termos`, { method: 'PUT', body: { termos: valores } });
       setOk(true);
     } catch (e) {
       setErro(e instanceof ApiError ? e.message : 'Erro inesperado ao salvar termos');
     } finally {
-      setCarregando(false);
+      setSalvando(false);
     }
+  }
+
+  if (carregando) {
+    return (
+      <div className="pagina">
+        <p>Carregando…</p>
+      </div>
+    );
   }
 
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Termos da organização</h1>
-        <p className="subtitulo">Chave/valor livres (ex.: termo-de-uso, política-de-privacidade).</p>
+        <h1>Terminologia da organização</h1>
+        <p className="subtitulo">
+          Esses rótulos aparecem em todo o sistema (menu, telas, relatórios) no lugar de "pessoa acolhida" ou "vaga" —
+          ajuste para o vocabulário da sua organização. Os valores abaixo já refletem o que está em uso agora.
+        </p>
         {erro && <p className="erro">{erro}</p>}
         {ok && <p className="sucesso">Termos salvos.</p>}
         <form onSubmit={enviar}>
-          {linhas.map((linha, indice) => (
-            <div className="chave-valor" key={indice}>
+          {CAMPOS.map(({ chave, rotulo }) => (
+            <label key={chave}>
+              {rotulo}
               <input
-                placeholder="chave_do_termo"
-                value={linha.chave}
-                onChange={(e) => atualizarLinha(indice, 'chave', e.target.value)}
+                value={valores[chave] ?? ''}
+                onChange={(e) => setValores((atual) => ({ ...atual, [chave]: e.target.value }))}
+                required
               />
-              <input
-                placeholder="valor"
-                value={linha.valor}
-                onChange={(e) => atualizarLinha(indice, 'valor', e.target.value)}
-              />
-              <button type="button" className="secundario" onClick={() => removerLinha(indice)}>Remover</button>
-            </div>
+            </label>
           ))}
-          <button type="button" className="secundario" onClick={adicionarLinha}>+ Adicionar termo</button>
-          <button type="submit" disabled={carregando}>{carregando ? 'Salvando…' : 'Salvar termos'}</button>
+          <button type="submit" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar termos'}</button>
         </form>
       </div>
     </div>

@@ -126,6 +126,36 @@ export class OnboardingService {
     return rows[0];
   }
 
+  /**
+   * Dicionário EFETIVO (#39): para cada termo do catálogo do tipo da própria
+   * organização, o override em `organizacao_termo` quando existe, senão o
+   * `valor_padrao` do tipo — nunca as duas colunas separadas, quem consome
+   * (frontend) não deveria precisar saber a diferença entre "padrão" e
+   * "customizado". Lido por qualquer perfil da organização (a terminologia
+   * aparece na interface de todo mundo, não só de quem edita).
+   */
+  async obterTermosEfetivos(claims: TenantClaims, organizacaoIdDaRota: string): Promise<Record<string, string>> {
+    this.garantirMesmaOrganizacao(claims, organizacaoIdDaRota);
+
+    await this.tenantContext.begin(claims);
+    try {
+      const { rows } = await this.tenantContext.query<{ chave_termo: string; valor: string }>(
+        `select p.chave_termo, coalesce(o.valor, p.valor_padrao) as valor
+           from tipo_organizacao_termo_padrao p
+           join organizacao org on org.tipo_organizacao_id = p.tipo_organizacao_id
+           left join organizacao_termo o on o.organizacao_id = org.id and o.chave_termo = p.chave_termo
+          where org.id = $1
+          order by p.chave_termo`,
+        [claims.organizacaoId],
+      );
+      await this.tenantContext.commit();
+      return Object.fromEntries(rows.map((linha) => [linha.chave_termo, linha.valor]));
+    } catch (erro) {
+      await this.tenantContext.rollback();
+      throw erro;
+    }
+  }
+
   async upsertTermos(claims: TenantClaims, organizacaoIdDaRota: string, termos: Record<string, string>) {
     this.garantirMesmaOrganizacao(claims, organizacaoIdDaRota);
 

@@ -246,6 +246,22 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
       ]);
     });
 
+    it('GET de termos devolve o dicionário efetivo: override onde existe, valor padrão do tipo onde não existe (#39)', async () => {
+      const upsert = await request(app.getHttpServer())
+        .put(`/organizacoes/${organizacaoId}/termos`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ termos: { pessoa_atendida_plural: 'Sobreviventes' } }); // vaga_plural, equipe_interna etc. não são sobrescritos
+      expect(upsert.status).toBe(200);
+
+      const res = await request(app.getHttpServer())
+        .get(`/organizacoes/${organizacaoId}/termos`)
+        .set('Authorization', `Bearer ${accessToken}`);
+      expect(res.status).toBe(200);
+      expect(res.body.pessoa_atendida_plural).toBe('Sobreviventes'); // override
+      expect(res.body.vaga_plural).toBe('Vagas/leitos'); // padrão do tipo violência doméstica, nunca sobrescrito
+      expect(res.body.equipe_interna).toBe('Voluntárias'); // idem
+    });
+
     it('não é possível gravar termos em nome de outra organização (organizacao_id da rota não bate com o token)', async () => {
       const res = await request(app.getHttpServer())
         .put(`/organizacoes/00000000-0000-0000-0000-000000000000/termos`)

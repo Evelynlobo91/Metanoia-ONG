@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { API_URL, apiFetch } from '../lib/api';
+import { useTermo } from '../lib/termos';
 import { ROTULOS_PAPEL, type ConfiguracaoOrganizacao } from '../lib/types';
 
 export function AppShell() {
   const { identidade, logout } = useAuth();
   const navigate = useNavigate();
   const [config, setConfig] = useState<ConfiguracaoOrganizacao | null>(null);
+  const rotuloPessoas = useTermo('pessoa_atendida_plural', 'Pessoas acolhidas');
+  const rotuloVagas = useTermo('vaga_plural', 'Vagas');
+  const rotuloEquipe = useTermo('equipe_interna', 'Voluntárias e equipe');
 
   // platform_admin não tem organizacao_id — nunca tenta carregar marca de
   // organização nenhuma (ver ADR 0001: sem acesso de rotina a dado
@@ -42,11 +46,11 @@ export function AppShell() {
         <span className="marca">{config?.nome ?? 'Metanoia'}</span>
         {identidade && (
           <nav className="nav">
-            <NavLink to="/pessoas">Pessoas acolhidas</NavLink>
-            <NavLink to="/vagas">Vagas</NavLink>
+            <NavLink to="/pessoas">{rotuloPessoas}</NavLink>
+            <NavLink to="/vagas">{rotuloVagas}</NavLink>
             {identidade.papel === 'coordenacao_administracao' && (
               <>
-                <NavLink to="/usuarios">Voluntárias e equipe</NavLink>
+                <NavLink to="/usuarios">{rotuloEquipe}</NavLink>
                 <NavLink to="/configuracoes">Configurações institucionais</NavLink>
                 <NavLink to="/onboarding/termos">Termos da organização</NavLink>
                 <NavLink to="/onboarding/concluir">Concluir onboarding</NavLink>

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 import type { Identificacao } from '../../lib/types';
 
 /** Dados sensíveis (cifrados em repouso no banco, ver pgcrypto.util) — só Coordenação/Equipe técnica, conforme roles.guard + RLS. */
 export function IdentificacaoPessoaPage() {
   const { id } = useParams<{ id: string }>();
+  const singular = useTermo('pessoa_atendida_singular', 'Pessoa acolhida');
   const [nomeReal, setNomeReal] = useState('');
   const [cpf, setCpf] = useState('');
   const [endereco, setEndereco] = useState('');
@@ -64,7 +66,7 @@ export function IdentificacaoPessoaPage() {
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Identificação (dado sensível)</h1>
+        <h1>Identificação de {singular} (dado sensível)</h1>
         <p className="subtitulo">Cifrado em repouso — visível apenas a Coordenação e Equipe técnica.</p>
         {erro && <p className="erro">{erro}</p>}
         {ok && <p className="sucesso">Salvo.</p>}

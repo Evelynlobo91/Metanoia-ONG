@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 
 export function NovaPessoaPage() {
   const navigate = useNavigate();
   const [codinome, setCodinome] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const singular = useTermo('pessoa_atendida_singular', 'Pessoa acolhida');
 
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
@@ -25,7 +27,7 @@ export function NovaPessoaPage() {
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Nova pessoa acolhida</h1>
+        <h1>Cadastrar {singular}</h1>
         <p className="subtitulo">Use um codinome — os dados de identificação são cadastrados em seguida, cifrados.</p>
         {erro && <p className="erro">{erro}</p>}
         <form onSubmit={enviar}>
