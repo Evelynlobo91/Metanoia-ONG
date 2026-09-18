@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 import { ROTULOS_PAPEL, type Usuario } from '../../lib/types';
 
 export function ListaUsuariosPage() {
+  const tituloEquipe = useTermo('equipe_interna', 'Voluntárias e equipe');
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -40,7 +42,7 @@ export function ListaUsuariosPage() {
   return (
     <div className="pagina larga">
       <div className="cabecalho-pagina">
-        <h1>Voluntárias e equipe</h1>
+        <h1>{tituloEquipe}</h1>
         <Link className="link-simples" to="/usuarios/nova">+ Nova conta</Link>
       </div>
       <div className="cartao">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { apiFetch, ApiError } from '../../lib/api';
+import { useTermo } from '../../lib/termos';
 import type { Pessoa } from '../../lib/types';
 
 const PODE_EDITAR = new Set(['coordenacao_administracao', 'equipe_tecnica']);
@@ -11,12 +12,15 @@ export function ListaPessoasPage() {
   const [pessoas, setPessoas] = useState<Pessoa[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const plural = useTermo('pessoa_atendida_plural', 'Pessoas acolhidas');
+  const singular = useTermo('pessoa_atendida_singular', 'Pessoa acolhida');
 
   useEffect(() => {
     apiFetch<Pessoa[]>('/pessoas')
       .then(setPessoas)
-      .catch((e) => setErro(e instanceof ApiError ? e.message : 'Erro ao carregar pessoas acolhidas'))
+      .catch((e) => setErro(e instanceof ApiError ? e.message : `Erro ao carregar ${plural.toLowerCase()}`))
       .finally(() => setCarregando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const podeEditar = identidade ? PODE_EDITAR.has(identidade.papel) : false;
@@ -24,15 +28,15 @@ export function ListaPessoasPage() {
   return (
     <div className="pagina larga">
       <div className="cabecalho-pagina">
-        <h1>Pessoas acolhidas</h1>
-        {podeEditar && <Link className="link-simples" to="/pessoas/nova">+ Nova pessoa</Link>}
+        <h1>{plural}</h1>
+        {podeEditar && <Link className="link-simples" to="/pessoas/nova">+ Cadastrar {singular}</Link>}
       </div>
       <div className="cartao">
         {erro && <p className="erro">{erro}</p>}
         {carregando ? (
           <p>Carregando…</p>
         ) : pessoas.length === 0 ? (
-          <p className="subtitulo">Nenhuma pessoa cadastrada ainda.</p>
+          <p className="subtitulo">Nenhum registro cadastrado ainda.</p>
         ) : (
           <table>
             <thead>

@@ -40,6 +40,17 @@ export class OnboardingController {
     return this.onboardingService.verificarEmail(dto);
   }
 
+  // --- Rotas autenticadas ---
+
+  // Qualquer perfil da própria organização — a terminologia aparece na
+  // interface de todo mundo, não só de quem tem permissão para editá-la.
+  @Get('organizacoes/:id/termos')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('coordenacao_administracao', 'equipe_tecnica', 'voluntaria_plantao', 'financeiro_doacoes')
+  async obterTermos(@Req() request: any, @Param('id') id: string) {
+    return this.onboardingService.obterTermosEfetivos(request.user, id);
+  }
+
   // --- Rotas autenticadas (só Coordenação/Administração da própria organização) ---
 
   @Put('organizacoes/:id/termos')
