@@ -4,6 +4,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { ConfiguracoesModule } from './configuracoes/configuracoes.module';
 import { DatabaseModule } from './database/database.module';
+import { FinanceiroModule } from './financeiro/financeiro.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PessoasModule } from './pessoas/pessoas.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
@@ -21,6 +22,7 @@ import { VagasModule } from './vagas/vagas.module';
     OnboardingModule,
     UsuariosModule,
     ConfiguracoesModule,
+    FinanceiroModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

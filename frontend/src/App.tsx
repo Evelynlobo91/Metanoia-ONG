@@ -7,6 +7,11 @@ import { ConfigurarMfaPage } from './pages/auth/ConfigurarMfaPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { ConfiguracoesPage } from './pages/configuracoes/ConfiguracoesPage';
+import { ListaDespesasPage } from './pages/financeiro/ListaDespesasPage';
+import { ListaDoacoesPage } from './pages/financeiro/ListaDoacoesPage';
+import { NovaDespesaPage } from './pages/financeiro/NovaDespesaPage';
+import { NovaDoacaoPage } from './pages/financeiro/NovaDoacaoPage';
+import { RelatorioPage } from './pages/financeiro/RelatorioPage';
 import { ConcluirOnboardingPage } from './pages/onboarding/ConcluirOnboardingPage';
 import { CriarOrganizacaoPage } from './pages/onboarding/CriarOrganizacaoPage';
 import { TermosPage } from './pages/onboarding/TermosPage';
@@ -131,6 +136,47 @@ export function App() {
                 element={
                   <RequireAuth papeis={['coordenacao_administracao']}>
                     <ConfiguracoesPage />
+                  </RequireAuth>
+                }
+              />
+
+              <Route
+                path="/financeiro/doacoes"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'financeiro_doacoes']}>
+                    <ListaDoacoesPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/financeiro/doacoes/nova"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'financeiro_doacoes']}>
+                    <NovaDoacaoPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/financeiro/despesas"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'financeiro_doacoes']}>
+                    <ListaDespesasPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/financeiro/despesas/nova"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'financeiro_doacoes']}>
+                    <NovaDespesaPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/financeiro/relatorio"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'financeiro_doacoes']}>
+                    <RelatorioPage />
                   </RequireAuth>
                 }
               />

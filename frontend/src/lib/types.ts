@@ -72,3 +72,36 @@ export interface ConfiguracaoOrganizacao {
   logoDisponivel: boolean;
   capaDisponivel: boolean;
 }
+
+export type TipoDoacao = 'dinheiro' | 'alimento' | 'roupa' | 'higiene' | 'outro';
+
+export const ROTULOS_TIPO_DOACAO: Record<TipoDoacao, string> = {
+  dinheiro: 'Dinheiro',
+  alimento: 'Alimento',
+  roupa: 'Roupa',
+  higiene: 'Itens de higiene',
+  outro: 'Outro',
+};
+
+export interface Doacao {
+  id: string;
+  tipo: TipoDoacao;
+  valor: string | null;
+  descricao: string | null;
+  doador_nome: string | null;
+  data_doacao: string;
+  observacoes: string | null;
+  criado_em: string;
+}
+
+export type CategoriaDespesa = 'fixa' | 'variavel';
+
+export interface Despesa {
+  id: string;
+  categoria: CategoriaDespesa;
+  descricao: string;
+  valor: string;
+  data_despesa: string;
+  observacoes: string | null;
+  criado_em: string;
+}
