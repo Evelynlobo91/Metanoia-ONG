@@ -64,12 +64,8 @@ async function tentarRenovar(): Promise<string | null> {
   return par.accessToken as string;
 }
 
-/**
- * Cliente HTTP único da aplicação. `auth: true` (padrão) anexa o access token
- * e, num 401, tenta renovar via refresh token uma vez antes de desistir —
- * evita deslogar a usuária a cada expiração de 15min do access token.
- */
-export async function apiFetch<T>(path: string, opcoes: Opcoes = {}): Promise<T> {
+/** Compartilhado por apiFetch e baixarArquivo — mesma lógica de renovação de token, o que muda é só como o corpo da resposta é lido. */
+async function requisicaoComRenovacao(path: string, opcoes: Opcoes): Promise<Response> {
   const usaAuth = opcoes.auth !== false;
   let token = usaAuth ? lerSessao()?.accessToken ?? null : null;
 
@@ -89,16 +85,44 @@ export async function apiFetch<T>(path: string, opcoes: Opcoes = {}): Promise<T>
     dispararSessaoExpirada();
   }
 
+  return resposta;
+}
+
+async function erroDaResposta(resposta: Response): Promise<ApiError> {
+  let corpo: any = null;
+  try {
+    corpo = await resposta.json();
+  } catch {
+    /* corpo vazio ou não-JSON */
+  }
+  return new ApiError(resposta.status, extrairMensagem(corpo, resposta.status), corpo);
+}
+
+/**
+ * Cliente HTTP único da aplicação. `auth: true` (padrão) anexa o access token
+ * e, num 401, tenta renovar via refresh token uma vez antes de desistir —
+ * evita deslogar a usuária a cada expiração de 15min do access token.
+ */
+export async function apiFetch<T>(path: string, opcoes: Opcoes = {}): Promise<T> {
+  const resposta = await requisicaoComRenovacao(path, opcoes);
+
   if (!resposta.ok) {
-    let corpo: any = null;
-    try {
-      corpo = await resposta.json();
-    } catch {
-      /* corpo vazio */
-    }
-    throw new ApiError(resposta.status, extrairMensagem(corpo, resposta.status), corpo);
+    throw await erroDaResposta(resposta);
   }
 
   if (resposta.status === 204) return undefined as T;
   return resposta.json();
+}
+
+/** Para respostas que não são JSON (relatório CSV/PDF, #15) — mesma autenticação/renovação de apiFetch, só devolve um Blob em vez de tentar decodificar JSON. */
+export async function baixarArquivo(path: string, opcoes: Opcoes = {}): Promise<{ blob: Blob; nomeArquivo: string | null }> {
+  const resposta = await requisicaoComRenovacao(path, opcoes);
+
+  if (!resposta.ok) {
+    throw await erroDaResposta(resposta);
+  }
+
+  const disposicao = resposta.headers.get('Content-Disposition');
+  const nomeArquivo = disposicao?.match(/filename="?([^";]+)"?/)?.[1] ?? null;
+  return { blob: await resposta.blob(), nomeArquivo };
 }
