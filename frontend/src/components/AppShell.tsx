@@ -48,6 +48,9 @@ export function AppShell() {
           <nav className="nav">
             <NavLink to="/pessoas">{rotuloPessoas}</NavLink>
             <NavLink to="/vagas">{rotuloVagas}</NavLink>
+            {(identidade.papel === 'coordenacao_administracao' || identidade.papel === 'equipe_tecnica') && (
+              <NavLink to="/agenda">Agenda</NavLink>
+            )}
             {(identidade.papel === 'coordenacao_administracao' || identidade.papel === 'financeiro_doacoes') && (
               <>
                 <NavLink to="/financeiro/doacoes">Doações</NavLink>

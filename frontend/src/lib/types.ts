@@ -29,6 +29,9 @@ export interface Pessoa {
   id: string;
   codinome: string;
   status: 'ativo' | 'desligado';
+  /** Ausentes para voluntária de plantão — o backend nem seleciona (#16). */
+  responsavel_id?: string | null;
+  responsavel_nome?: string | null;
 }
 
 export interface Identificacao {
@@ -102,6 +105,29 @@ export interface Despesa {
   descricao: string;
   valor: string;
   data_despesa: string;
+  observacoes: string | null;
+  criado_em: string;
+}
+
+export type TipoAtendimento = 'psicologia' | 'juridico' | 'social' | 'outro';
+
+export const TIPOS_ATENDIMENTO: TipoAtendimento[] = ['psicologia', 'juridico', 'social', 'outro'];
+
+export const ROTULOS_TIPO_ATENDIMENTO: Record<TipoAtendimento, string> = {
+  psicologia: 'Psicologia',
+  juridico: 'Jurídico',
+  social: 'Assistência social',
+  outro: 'Outro',
+};
+
+export interface Atendimento {
+  id: string;
+  pessoa_atendida_id: string;
+  pessoa_codinome: string;
+  tipo: TipoAtendimento;
+  data_hora: string;
+  profissional_nome: string;
+  status: 'agendado' | 'cancelado';
   observacoes: string | null;
   criado_em: string;
 }

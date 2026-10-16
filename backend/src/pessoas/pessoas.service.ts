@@ -13,13 +13,26 @@ export class PessoasService {
    * Nunca seleciona nenhuma coluna de `pessoa_atendida_identificacao` — a
    * voluntária de plantão não recebe esses campos porque a query em si não
    * os busca, não só porque o RLS (#6) os filtraria depois. Duas camadas
-   * independentes, não uma dependendo da outra.
+   * independentes, não uma dependendo da outra. Pelo mesmo motivo, `responsavel_*`
+   * (#16 — de qual equipe_tecnica é a responsabilidade) também não vai para
+   * voluntária: é informação de gestão de caso, não do escopo desse perfil.
    */
   async listar(claims: TenantClaims) {
     await this.tenantContext.begin(claims);
     try {
+      if (claims.papel === 'voluntaria_plantao') {
+        const { rows } = await this.tenantContext.query(
+          'select id, codinome, status from pessoa_atendida order by criado_em',
+        );
+        await this.tenantContext.commit();
+        return rows;
+      }
+
       const { rows } = await this.tenantContext.query(
-        'select id, codinome, status from pessoa_atendida order by criado_em',
+        `select p.id, p.codinome, p.status, p.responsavel_id, r.nome as responsavel_nome
+           from pessoa_atendida p
+           left join usuario r on r.id = p.responsavel_id
+          order by p.criado_em`,
       );
       await this.tenantContext.commit();
       return rows;
@@ -59,13 +72,34 @@ export class PessoasService {
   async atualizar(claims: TenantClaims, id: string, dto: AtualizarPessoaDto) {
     await this.tenantContext.begin(claims);
     try {
+      if (dto.responsavelId) {
+        // Só a coordenação distribui casos: se equipe_tecnica pudesse gravar
+        // responsavel_id, bastaria se atribuir a ficha de outra pessoa para
+        // passar a ver os atendimentos dela — o critério de aceite de #16
+        // cairia. O trigger da migration 0013 repete a regra no banco.
+        if (claims.papel !== 'coordenacao_administracao') {
+          throw new ForbiddenException('Só a coordenação pode definir quem é responsável pela ficha');
+        }
+        // Nunca confia só no FK (achado #28: bypassa RLS) — confirma aqui,
+        // sob a própria sessão, que o alvo é equipe_tecnica ATIVA da MESMA
+        // organização antes de gravar.
+        const responsavel = await this.tenantContext.query(
+          `select 1 from usuario where id = $1 and organizacao_id = $2 and papel = 'equipe_tecnica' and status = 'ativo'`,
+          [dto.responsavelId, claims.organizacaoId],
+        );
+        if (responsavel.rows.length === 0) {
+          throw new BadRequestException('Selecione um membro válido da equipe técnica da própria organização');
+        }
+      }
+
       const { rows } = await this.tenantContext.query<{ id: string; codinome: string; status: string }>(
         `update pessoa_atendida
             set codinome = coalesce($2, codinome),
-                status = coalesce($3, status)
+                status = coalesce($3, status),
+                responsavel_id = coalesce($4, responsavel_id)
           where id = $1
           returning id, codinome, status`,
-        [id, dto.codinome ?? null, dto.status ?? null],
+        [id, dto.codinome ?? null, dto.status ?? null, dto.responsavelId ?? null],
       );
       await this.tenantContext.commit();
       if (rows.length === 0) {

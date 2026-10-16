@@ -3,6 +3,9 @@ import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
 import { AppShell } from './components/AppShell';
 import { TermosProvider } from './lib/termos';
+import { AgendaPage } from './pages/agenda/AgendaPage';
+import { EditarAtendimentoPage } from './pages/agenda/EditarAtendimentoPage';
+import { NovoAtendimentoPage } from './pages/agenda/NovoAtendimentoPage';
 import { ConfigurarMfaPage } from './pages/auth/ConfigurarMfaPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { HomePage } from './pages/HomePage';
@@ -85,6 +88,31 @@ export function App() {
                 element={
                   <RequireAuth papeis={['coordenacao_administracao', 'equipe_tecnica']}>
                     <IdentificacaoPessoaPage />
+                  </RequireAuth>
+                }
+              />
+
+              <Route
+                path="/agenda"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'equipe_tecnica']}>
+                    <AgendaPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/agenda/novo"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'equipe_tecnica']}>
+                    <NovoAtendimentoPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/agenda/:id"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao', 'equipe_tecnica']}>
+                    <EditarAtendimentoPage />
                   </RequireAuth>
                 }
               />
