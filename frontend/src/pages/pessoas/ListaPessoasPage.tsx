@@ -24,6 +24,8 @@ export function ListaPessoasPage() {
   }, []);
 
   const podeEditar = identidade ? PODE_EDITAR.has(identidade.papel) : false;
+  // Voluntária não recebe responsavel_* do backend (#16) — mesma regra aqui.
+  const mostraResponsavel = podeEditar;
 
   return (
     <div className="pagina larga">
@@ -43,6 +45,7 @@ export function ListaPessoasPage() {
               <tr>
                 <th>Codinome</th>
                 <th>Status</th>
+                {mostraResponsavel && <th>Responsável</th>}
                 {podeEditar && <th></th>}
               </tr>
             </thead>
@@ -51,6 +54,7 @@ export function ListaPessoasPage() {
                 <tr key={pessoa.id}>
                   <td>{pessoa.codinome}</td>
                   <td><span className={`selo ${pessoa.status}`}>{pessoa.status}</span></td>
+                  {mostraResponsavel && <td>{pessoa.responsavel_nome ?? '—'}</td>}
                   {podeEditar && (
                     <td className="linha-acoes">
                       <Link className="link-simples" to={`/pessoas/${pessoa.id}`}>Editar</Link>

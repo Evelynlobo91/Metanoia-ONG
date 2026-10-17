@@ -8,7 +8,9 @@ Este documento cobre o diagrama entidade-relacionamento, a classificação de se
 
 Implementado no schema inicial: `organizacao`, `tipo_organizacao`, `tipo_organizacao_termo_padrao`, `organizacao_termo`, `usuario`, `pessoa_atendida`, `pessoa_atendida_identificacao`, `vaga`.
 
-Ainda não modelado (fica para quando as respectivas fases forem implementadas — #15, #16, #17, #19, #20): `atendimento` (agenda psicologia/jurídico/veterinário), `doacao`/financeiro, `documento` institucional/jurídico, `encaminhamento`. Vão seguir o mesmo princípio: `organizacao_id` obrigatório + RLS desde a criação.
+Adicionado na Fase 2: `doacao` e `despesa` (#15, migration 0012) e `atendimento` (#16, migration 0013, junto com `pessoa_atendida.responsavel_id`).
+
+Ainda não modelado (fica para quando as respectivas fases forem implementadas — #17, #19, #20): `documento` institucional/jurídico, `encaminhamento`. Vão seguir o mesmo princípio: `organizacao_id` obrigatório + RLS desde a criação.
 
 ## Diagrama entidade-relacionamento (MVP)
 
@@ -22,6 +24,8 @@ erDiagram
     ORGANIZACAO ||--o{ VAGA : mantém
     PESSOA_ATENDIDA ||--o| PESSOA_ATENDIDA_IDENTIFICACAO : identifica
     PESSOA_ATENDIDA |o--o| VAGA : ocupa
+    USUARIO |o--o{ PESSOA_ATENDIDA : "é responsável por"
+    PESSOA_ATENDIDA ||--o{ ATENDIMENTO : agenda
 
     TIPO_ORGANIZACAO {
         uuid id PK
@@ -69,6 +73,17 @@ erDiagram
         text codinome
         text status
         uuid vaga_id FK
+        uuid responsavel_id FK "equipe_tecnica; só coordenação altera — ver #16"
+    }
+    ATENDIMENTO {
+        uuid id PK
+        uuid organizacao_id FK
+        uuid pessoa_atendida_id FK
+        text tipo "psicologia, juridico, social, outro"
+        timestamptz data_hora
+        text profissional_nome
+        text status "agendado, cancelado"
+        text observacoes
     }
     PESSOA_ATENDIDA_IDENTIFICACAO {
         uuid id PK
@@ -107,6 +122,8 @@ erDiagram
 | `pessoa_atendida_identificacao.telefone_cifrado` | Dado pessoal sensível | Sim | — |
 | `pessoa_atendida_identificacao.data_nascimento_cifrado` | Dado pessoal sensível | Sim | — |
 | `organizacao_termo.valor` | Interno | Não | — |
+| `atendimento.tipo`, `data_hora`, `profissional_nome` | Dado pessoal sensível por inferência (revela que a pessoa recebe acompanhamento psicológico/jurídico) | Não — protegido pela RLS por responsável | Sim — exibido só com o codinome |
+| `atendimento.observacoes` | Dado pessoal sensível (texto livre) | Não — candidato a cifragem em #26 | — |
 
 Chave de cifragem (`pgcrypto`) fica fora do banco, gerida via segredo de aplicação — auditoria de chaves é objeto da issue #26, ainda não implementada.
 
@@ -123,6 +140,8 @@ Toda `pessoa_atendida` tem `codinome` como identificador padrão em telas e rela
 | `vaga` | Total | Total | Leitura/atualização de ocupação | Sem acesso |
 | `usuario` (equipe da própria organização) | Total | Leitura da própria conta | Leitura da própria conta | Leitura da própria conta |
 | `organizacao_termo` / marca | Escrita | Leitura | Leitura | Leitura |
+| `pessoa_atendida.responsavel_id` | Escrita | Leitura (não altera — trigger da 0013) | Sem acesso | Sem acesso |
+| `atendimento` | Total da organização | **Só de pessoas sob sua responsabilidade** | Sem acesso | Sem acesso |
 
 Esta matriz é reforçada em duas camadas: RBAC na aplicação (#8) e RLS no banco (#6) — nenhuma das duas sozinha é suficiente.
 

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AgendaModule } from './agenda/agenda.module';
 import { AuthModule } from './auth/auth.module';
 import { ConfiguracoesModule } from './configuracoes/configuracoes.module';
 import { DatabaseModule } from './database/database.module';
@@ -23,6 +24,7 @@ import { VagasModule } from './vagas/vagas.module';
     UsuariosModule,
     ConfiguracoesModule,
     FinanceiroModule,
+    AgendaModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

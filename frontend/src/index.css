@@ -234,6 +234,23 @@ th {
   color: var(--cor-primaria-escura);
 }
 
+.selo.agendado {
+  background: #eaf2e6;
+  color: var(--cor-primaria-escura);
+}
+
+.selo.cancelado {
+  background: #eee;
+  color: var(--cor-texto-suave);
+}
+
+/* Checkbox com texto ao lado — o `label` padrão empilha em coluna para campos de formulário. */
+label.opcao {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
 .selo.ocupada, .selo.pendente, .selo.desligado {
   background: #f2e6d8;
   color: #8a5a1f;
