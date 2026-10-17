@@ -4,10 +4,11 @@ Implementa a issue #7 (autenticação: JWT + argon2, MFA/TOTP para perfis admini
 
 ## Rodar os testes
 
-Requer um Postgres com o schema aplicado (ver `/db/README.md`: `roles.sql` + todas as migrations, num banco dedicado a teste, ex. `metanoia_backend_test`).
+Requer um Postgres com o schema aplicado num banco dedicado a teste (`metanoia_backend_test`). O executor de migrations (#3) recria esse banco do zero, com `roles.sql` + todas as migrations:
 
 ```bash
 npm install
+DATABASE_URL_MIGRACAO=postgres://postgres@localhost:5432/metanoia_backend_test npm run db:migrar -- --recriar
 PGPORT_TEST=5432 npm test        # unitários (src/**/*.spec.ts) + e2e (test/**/*.e2e-spec.ts)
 PGPORT_TEST=5432 npm run test:cov  # o mesmo, com relatório de cobertura e o limite mínimo de #13
 ```
@@ -15,6 +16,14 @@ PGPORT_TEST=5432 npm run test:cov  # o mesmo, com relatório de cobertura e o li
 `PGPORT_TEST` aponta para a porta do Postgres de teste (default 55432 nos testes, ajustar conforme o ambiente). Os specs em `/test` recriam seus próprios dados de teste a cada execução — **rodar contra um banco recriado do zero**, nunca reaproveitado entre execuções (specs de e2e inserem dados fixos — como e-mails — que colidem com a execução anterior). Roda automaticamente em CI a cada push/PR (`.github/workflows/ci.yml`).
 
 Testes unitários (`src/**/*.spec.ts`, dublês de banco via `jest.fn()`) cobrem os ramos de decisão de `AuthService`, `RolesGuard`, `JwtAuthGuard` e as funções puras de `auth`/`onboarding`; testes de integração (`test/**/*.e2e-spec.ts`) rodam a API real contra Postgres real, RLS incluída.
+
+## Rodar localmente
+
+```bash
+cp .env.example .env   # preencher JWT_ACCESS_SECRET / JWT_REFRESH_SECRET
+npm run build
+npm run start:dev      # node --env-file=.env dist/src/main.js
+```
 
 ## Variáveis de ambiente
 

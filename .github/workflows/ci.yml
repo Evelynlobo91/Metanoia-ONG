@@ -27,19 +27,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instala dependências (o executor de migrations usa o pg do backend)
+        working-directory: backend
+        run: npm ci
+
       - name: Instala cliente psql
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
 
-      - name: Aplica roles e schema (banco descartável, ver /db/README.md)
+      - name: Cria banco descartável com roles + migrations (#3, ver /db/README.md)
+        working-directory: backend
         env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -U postgres -c "create database metanoia_rls;"
-          psql -h localhost -U postgres -d metanoia_rls -v ON_ERROR_STOP=1 -f db/roles.sql
-          for f in db/migrations/*.sql; do
-            echo "== $f =="
-            psql -h localhost -U postgres -d metanoia_rls -v ON_ERROR_STOP=1 -f "$f"
-          done
+          DATABASE_URL_MIGRACAO: postgres://postgres@localhost:5432/metanoia_rls
+        run: npm run db:migrar -- --recriar
 
       - name: Roda a suíte de RLS
         env:
@@ -74,18 +79,11 @@ jobs:
         working-directory: backend
         run: npm ci
 
-      - name: Instala cliente psql
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
-
-      - name: Aplica roles e schema no banco de teste (ver /backend/README.md)
+      - name: Cria banco de teste com roles + migrations (#3)
+        working-directory: backend
         env:
-          PGPASSWORD: postgres
-        run: |
-          psql -h localhost -U postgres -c "create database metanoia_backend_test;"
-          psql -h localhost -U postgres -d metanoia_backend_test -v ON_ERROR_STOP=1 -f db/roles.sql
-          for f in db/migrations/*.sql; do
-            psql -h localhost -U postgres -d metanoia_backend_test -v ON_ERROR_STOP=1 -f "$f"
-          done
+          DATABASE_URL_MIGRACAO: postgres://postgres@localhost:5432/metanoia_backend_test
+        run: npm run db:migrar -- --recriar
 
       - name: Testes unitários + e2e, com cobertura mínima (#13)
         working-directory: backend
