@@ -5,7 +5,9 @@
   "description": "Backend da plataforma Metanoia — issue #7 (autenticação)",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/main.js",
+    "start": "node dist/src/main.js",
+    "start:dev": "node --env-file=.env dist/src/main.js",
+    "db:migrar": "node scripts/migrar.js",
     "test": "jest --runInBand",
     "test:cov": "jest --runInBand --coverage"
   },
