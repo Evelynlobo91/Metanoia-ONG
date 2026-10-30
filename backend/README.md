@@ -39,4 +39,4 @@ Ver `/db/migrations/0004_autenticacao.sql` e o [ADR 0001](../docs/adr/0001-multi
 ## Pendências
 
 - Provisionar as roles de banco (`app_runtime`, `app_auth_service`, `app_onboarding`) com senha real por ambiente via secret manager — `/db/roles.sql` usa placeholders de desenvolvimento (#32).
-- Onboarding (#40): o e-mail de confirmação ainda não é enviado de verdade — o token volta na própria resposta de `POST /organizacoes` (ver `TODO` em `onboarding.service.ts`). Não pode ir para produção assim; falta integrar um provedor de e-mail.
+- E-mail (#40): o envio já funciona por SMTP (`src/email`), mas falta escolher o provedor de produção e configurar SPF/DKIM do domínio remetente. Em desenvolvimento, `EMAIL_TRANSPORTE=log` mostra o link de confirmação no terminal.

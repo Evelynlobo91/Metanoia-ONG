@@ -1,22 +1,39 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { randomBytes, createHash } from 'crypto';
 import { Pool } from 'pg';
 import { validarSenhaForte } from '../auth/password.util';
 import { ONBOARDING_POOL, RUNTIME_POOL } from '../database/database.tokens';
 import { TenantClaims, TenantContextService } from '../database/tenant-context.service';
+import { EmailService } from '../email/email.service';
 import { CriarOrganizacaoDto } from './dto/criar-organizacao.dto';
 import { VerificarEmailDto } from './dto/verificar-email.dto';
 import { gerarSlug, SLUGS_RESERVADOS } from './slug.util';
 
 const TOKEN_CONFIRMACAO_TTL_HORAS = 24;
 
+/** Endereço público do frontend, base do link de confirmação. A organização ainda está pendente, então o link usa o domínio principal, não o subdomínio dela. */
+function urlFrontend(): string {
+  return (process.env.FRONTEND_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+}
+
 @Injectable()
 export class OnboardingService {
+  private readonly logger = new Logger(OnboardingService.name);
+
   constructor(
     @Inject(ONBOARDING_POOL) private readonly onboardingPool: Pool,
     @Inject(RUNTIME_POOL) private readonly runtimePool: Pool,
     private readonly tenantContext: TenantContextService,
+    private readonly emailService: EmailService,
   ) {}
 
   async listarTiposOrganizacao() {
@@ -90,6 +107,13 @@ export class OnboardingService {
         throw erro;
       }
 
+      // O token só sai por e-mail (#40), nunca na resposta: quem vê a
+      // resposta não pode confirmar a organização de outra pessoa. O envio
+      // acontece antes do COMMIT: se falhar, o cadastro é desfeito, em vez de
+      // deixar uma organização pendente sem ninguém com o link para ativá-la
+      // (e com o slug e o e-mail presos).
+      await this.enviarConfirmacao(dto.email, dto.nome, tokenConfirmacao);
+
       await client.query('COMMIT');
     } catch (erro) {
       await client.query('ROLLBACK');
@@ -98,12 +122,31 @@ export class OnboardingService {
       client.release();
     }
 
-    // TODO(#40 — envio de e-mail real): por ora o token de confirmação volta
-    // na própria resposta em vez de ser enviado por e-mail, já que não há
-    // provedor de e-mail integrado ainda. ISSO NÃO PODE IR PARA PRODUÇÃO
-    // assim — qualquer pessoa que veja a resposta consegue confirmar a
-    // organização de outra. Ver nota de segurança na issue #40.
-    return { organizacaoId, slug, tokenConfirmacaoDev: tokenConfirmacao };
+    return { organizacaoId, slug };
+  }
+
+  private async enviarConfirmacao(email: string, nomeOrganizacao: string, token: string): Promise<void> {
+    const link = `${urlFrontend()}/onboarding/verificar-email?token=${token}`;
+    try {
+      await this.emailService.enviar({
+        para: email,
+        assunto: `Confirme o cadastro de ${nomeOrganizacao} na Metanoia`,
+        texto: [
+          'Olá!',
+          '',
+          `Recebemos o cadastro da organização "${nomeOrganizacao}" na Metanoia.`,
+          'Para ativá-la, abra o link abaixo:',
+          '',
+          link,
+          '',
+          `O link vale por ${TOKEN_CONFIRMACAO_TTL_HORAS} horas. Se você não fez este cadastro, ignore este e-mail.`,
+        ].join('\n'),
+      });
+    } catch (erro) {
+      // Só a mensagem do erro vai para o log, nunca o link (que contém o token).
+      this.logger.error(`Falha ao enviar e-mail de confirmação: ${(erro as Error).message}`);
+      throw new ServiceUnavailableException('Não foi possível enviar o e-mail de confirmação. Tente novamente em alguns minutos.');
+    }
   }
 
   /**

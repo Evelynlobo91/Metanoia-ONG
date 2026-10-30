@@ -6,6 +6,7 @@ import { AuditoriaModule } from './auditoria/auditoria.module';
 import { AuthModule } from './auth/auth.module';
 import { ConfiguracoesModule } from './configuracoes/configuracoes.module';
 import { DatabaseModule } from './database/database.module';
+import { EmailModule } from './email/email.module';
 import { FinanceiroModule } from './financeiro/financeiro.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PessoasModule } from './pessoas/pessoas.module';
@@ -17,6 +18,7 @@ import { VagasModule } from './vagas/vagas.module';
     // Limite global (mais permissivo); o login tem seu próprio @Throttle
     // mais restrito — ver AuthController.
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
+    EmailModule,
     DatabaseModule,
     AuthModule,
     PessoasModule,
