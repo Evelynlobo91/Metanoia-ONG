@@ -4,6 +4,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { AppShell } from './components/AppShell';
 import { TermosProvider } from './lib/termos';
 import { AgendaPage } from './pages/agenda/AgendaPage';
+import { AuditoriaPage } from './pages/auditoria/AuditoriaPage';
 import { EditarAtendimentoPage } from './pages/agenda/EditarAtendimentoPage';
 import { NovoAtendimentoPage } from './pages/agenda/NovoAtendimentoPage';
 import { ConfigurarMfaPage } from './pages/auth/ConfigurarMfaPage';
@@ -155,6 +156,15 @@ export function App() {
                 element={
                   <RequireAuth papeis={['coordenacao_administracao']}>
                     <EditarUsuarioPage />
+                  </RequireAuth>
+                }
+              />
+
+              <Route
+                path="/auditoria"
+                element={
+                  <RequireAuth papeis={['coordenacao_administracao']}>
+                    <AuditoriaPage />
                   </RequireAuth>
                 }
               />

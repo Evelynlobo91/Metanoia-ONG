@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { registrarLeitura } from '../auditoria/registrar-leitura';
 import { TenantClaims, TenantContextService } from '../database/tenant-context.service';
 import { AtualizarAtendimentoDto } from './dto/atualizar-atendimento.dto';
 import { CriarAtendimentoDto } from './dto/criar-atendimento.dto';
@@ -32,6 +33,10 @@ export class AtendimentosService {
           order by a.data_hora`,
         [filtro.pessoaId ?? null, filtro.inicio ?? null, filtro.fim ?? null],
       );
+      await registrarLeitura(this.tenantContext, 'atendimento', null, {
+        quantidade: rows.length,
+        ...(filtro.pessoaId ? { pessoaId: filtro.pessoaId } : {}),
+      });
       await this.tenantContext.commit();
       return rows;
     } catch (erro) {
@@ -49,6 +54,9 @@ export class AtendimentosService {
           where a.id = $1`,
         [id],
       );
+      if (rows.length > 0) {
+        await registrarLeitura(this.tenantContext, 'atendimento', id);
+      }
       await this.tenantContext.commit();
       if (rows.length === 0) {
         throw new NotFoundException('Atendimento não encontrado');
