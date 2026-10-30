@@ -160,10 +160,11 @@ Esta matriz é reforçada em duas camadas: RBAC na aplicação (#8) e RLS no ban
 
 ## Catálogo `tipo_organizacao` (seed inicial)
 
-Para validar que o modelo não ficou enviesado para um único caso de uso, o schema inicial já semeia dois tipos com terminologia própria, além de um genérico:
+Para validar que o modelo não ficou enviesado para um único caso de uso, o schema inicial já semeia dois tipos com terminologia própria, além de um genérico. A migration 0015 acrescentou o lar de idosos:
 
 | `chave` | `nome_exibicao` | Termo para `pessoa_atendida` | Termo para `vaga` |
 |---|---|---|---|
 | `violencia_domestica` | Acolhimento — violência doméstica | Acolhida | Vaga/leito |
 | `protecao_animal` | Proteção animal | Animal resgatado | Baia/gaiola |
+| `lar_idosos` | Lar de idosos (migration 0015, #65) | Residente | Quarto/leito |
 | `generico` | Genérico / outro | Beneficiário | Vaga |

@@ -53,6 +53,8 @@ alter table pessoa_atendida_identificacao owner to app_runtime;
 -- (com identificação cifrada) em cada organização.
 -- =============================================================================
 select id as tipo_generico_id from tipo_organizacao where chave = 'generico' \gset
+-- Total do catálogo lido sem RLS, para não fixar um número que muda a cada segmento novo (#65).
+select count(*) as total_tipos from tipo_organizacao \gset
 
 insert into organizacao (nome, slug, tipo_organizacao_id, status, onboarding_concluido)
 values ('Organização A (teste)', 'org-a-teste', :'tipo_generico_id', 'ativa', true)
@@ -213,7 +215,7 @@ select assert_eq('platform_admin NÃO vê nenhuma organização', 0,
     (select count(*) from organizacao));
 select assert_eq('platform_admin NÃO vê nenhuma pessoa atendida', 0,
     (select count(*) from pessoa_atendida));
-select assert_eq('platform_admin ainda assim vê o catálogo público de tipos', 3,
+select assert_eq('platform_admin ainda assim vê o catálogo público de tipos', :total_tipos,
     (select count(*) from tipo_organizacao));
 commit;
 
