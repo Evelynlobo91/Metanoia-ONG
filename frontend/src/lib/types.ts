@@ -131,3 +131,26 @@ export interface Atendimento {
   observacoes: string | null;
   criado_em: string;
 }
+
+export type AcaoAuditoria = 'leitura' | 'criacao' | 'atualizacao' | 'exclusao';
+
+export const ROTULOS_ACAO_AUDITORIA: Record<AcaoAuditoria, string> = {
+  leitura: 'Leitura',
+  criacao: 'Criação',
+  atualizacao: 'Alteração',
+  exclusao: 'Exclusão',
+};
+
+export interface EntradaAuditoria {
+  /** bigint no banco: vem como string, usada só como cursor de paginação. */
+  id: string;
+  criado_em: string;
+  acao: AcaoAuditoria;
+  recurso: string;
+  recurso_id: string | null;
+  campos: string[] | null;
+  detalhes: Record<string, unknown> | null;
+  usuario_id: string | null;
+  papel: Papel | null;
+  usuario_nome: string | null;
+}

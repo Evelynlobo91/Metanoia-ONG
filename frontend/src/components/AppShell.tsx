@@ -62,6 +62,7 @@ export function AppShell() {
               <>
                 <NavLink to="/usuarios">{rotuloEquipe}</NavLink>
                 <NavLink to="/configuracoes">Configurações institucionais</NavLink>
+                <NavLink to="/auditoria">Auditoria</NavLink>
                 <NavLink to="/onboarding/termos">Termos da organização</NavLink>
                 <NavLink to="/onboarding/concluir">Concluir onboarding</NavLink>
               </>

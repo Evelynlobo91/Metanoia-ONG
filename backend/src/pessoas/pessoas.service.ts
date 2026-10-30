@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { registrarLeitura } from '../auditoria/registrar-leitura';
 import { TenantClaims, TenantContextService } from '../database/tenant-context.service';
 import { AtualizarPessoaDto } from './dto/atualizar-pessoa.dto';
 import { CriarPessoaDto } from './dto/criar-pessoa.dto';
@@ -20,20 +21,15 @@ export class PessoasService {
   async listar(claims: TenantClaims) {
     await this.tenantContext.begin(claims);
     try {
-      if (claims.papel === 'voluntaria_plantao') {
-        const { rows } = await this.tenantContext.query(
-          'select id, codinome, status from pessoa_atendida order by criado_em',
-        );
-        await this.tenantContext.commit();
-        return rows;
-      }
-
       const { rows } = await this.tenantContext.query(
-        `select p.id, p.codinome, p.status, p.responsavel_id, r.nome as responsavel_nome
-           from pessoa_atendida p
-           left join usuario r on r.id = p.responsavel_id
-          order by p.criado_em`,
+        claims.papel === 'voluntaria_plantao'
+          ? 'select id, codinome, status from pessoa_atendida order by criado_em'
+          : `select p.id, p.codinome, p.status, p.responsavel_id, r.nome as responsavel_nome
+               from pessoa_atendida p
+               left join usuario r on r.id = p.responsavel_id
+              order by p.criado_em`,
       );
+      await registrarLeitura(this.tenantContext, 'pessoa_atendida', null, { quantidade: rows.length });
       await this.tenantContext.commit();
       return rows;
     } catch (erro) {
@@ -136,6 +132,9 @@ export class PessoasService {
           where pessoa_atendida_id = $1`,
         [pessoaId, chaveCifragem()],
       );
+      if (rows.length > 0) {
+        await registrarLeitura(this.tenantContext, 'pessoa_atendida_identificacao', pessoaId);
+      }
       await this.tenantContext.commit();
       if (rows.length === 0) {
         throw new NotFoundException('Identificação não encontrada');

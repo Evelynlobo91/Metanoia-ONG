@@ -96,6 +96,11 @@ export function EditarPessoaPage() {
         <p className="subtitulo" style={{ marginTop: 16 }}>
           <Link className="link-simples" to={`/pessoas/${id}/identificacao`}>Ver/editar dados de identificação →</Link>
         </p>
+        {defineResponsavel && (
+          <p className="subtitulo">
+            <Link className="link-simples" to={`/auditoria?recursoId=${id}`}>Quem acessou ou alterou esta ficha →</Link>
+          </p>
+        )}
       </div>
     </div>
   );

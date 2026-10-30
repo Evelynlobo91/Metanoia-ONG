@@ -209,6 +209,10 @@ th, td {
   font-size: 0.9rem;
 }
 
+td .subtitulo {
+  margin: 2px 0 0;
+}
+
 th {
   color: var(--cor-texto-suave);
   font-weight: 600;

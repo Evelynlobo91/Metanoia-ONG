@@ -8,7 +8,7 @@ Este documento cobre o diagrama entidade-relacionamento, a classificação de se
 
 Implementado no schema inicial: `organizacao`, `tipo_organizacao`, `tipo_organizacao_termo_padrao`, `organizacao_termo`, `usuario`, `pessoa_atendida`, `pessoa_atendida_identificacao`, `vaga`.
 
-Adicionado na Fase 2: `doacao` e `despesa` (#15, migration 0012) e `atendimento` (#16, migration 0013, junto com `pessoa_atendida.responsavel_id`).
+Adicionado na Fase 2: `doacao` e `despesa` (#15, migration 0012) e `atendimento` (#16, migration 0013, junto com `pessoa_atendida.responsavel_id`). Na Fase 4: `auditoria` (#24, migration 0014; ver seção [Auditoria](#auditoria-24-migration-0014)).
 
 Ainda não modelado (fica para quando as respectivas fases forem implementadas — #17, #19, #20): `documento` institucional/jurídico, `encaminhamento`. Vão seguir o mesmo princípio: `organizacao_id` obrigatório + RLS desde a criação.
 
@@ -127,6 +127,18 @@ erDiagram
 
 Chave de cifragem (`pgcrypto`) fica fora do banco, gerida via segredo de aplicação — auditoria de chaves é objeto da issue #26, ainda não implementada.
 
+## Auditoria (#24, migration 0014)
+
+A tabela `auditoria` registra quem leu ou alterou dados da organização, e quando.
+
+- **Escrita** (criação, alteração, exclusão): registrada por trigger em `organizacao`, `organizacao_termo`, `usuario`, `pessoa_atendida`, `pessoa_atendida_identificacao`, `vaga`, `atendimento`, `doacao` e `despesa`. Nenhum service novo escapa do registro por esquecimento.
+- **Leitura**: o Postgres não tem trigger de `SELECT`. O backend chama `registrar_leitura()` na mesma transação, ao listar fichas, ao abrir a identificação e ao consultar atendimentos.
+- **Só nomes de campo, nunca valores.** O log guarda `campos = {codinome, status}`, não o conteúdo. Ele não pode virar uma cópia paralela dos dados sensíveis que existe para proteger.
+- **Append-only.** `app_runtime` só tem `SELECT`. A inserção passa por funções `SECURITY DEFINER`, que tiram autor, papel e organização da sessão; o chamador não consegue registrar em nome de outra pessoa. Um trigger barra `UPDATE`, `DELETE` e `TRUNCATE` de qualquer role, inclusive do dono das tabelas.
+- **Consulta**: apenas a Coordenação/Administração da própria organização (RLS + `RolesGuard`).
+- **Retenção: 5 anos**, alinhada ao prazo prescricional de reparação civil, que também cobre pretensões ligadas à LGPD. `expurgar_auditoria()` recusa prazos menores, e a aplicação não tem permissão para executá-la: o expurgo fica na manutenção agendada (#29/#35).
+- **Fora do modelo de ameaça:** o superusuário do cluster, que pode desabilitar triggers. É o mesmo limite da RLS com `FORCE`.
+
 ## Estratégia de pseudonimização
 
 Toda `pessoa_atendida` tem `codinome` como identificador padrão em telas e relatórios. Os dados que permitem identificação real (`pessoa_atendida_identificacao`) ficam em tabela separada, com RLS mais restritivo (ver abaixo) — não é uma coluna a mais na mesma tabela, é uma tabela à parte, para que restringir o acesso a identificação não dependa de mascarar colunas em toda query.
@@ -142,6 +154,7 @@ Toda `pessoa_atendida` tem `codinome` como identificador padrão em telas e rela
 | `organizacao_termo` / marca | Escrita | Leitura | Leitura | Leitura |
 | `pessoa_atendida.responsavel_id` | Escrita | Leitura (não altera — trigger da 0013) | Sem acesso | Sem acesso |
 | `atendimento` | Total da organização | **Só de pessoas sob sua responsabilidade** | Sem acesso | Sem acesso |
+| `auditoria` | Leitura da própria organização | Sem acesso | Sem acesso | Sem acesso |
 
 Esta matriz é reforçada em duas camadas: RBAC na aplicação (#8) e RLS no banco (#6) — nenhuma das duas sozinha é suficiente.
 
