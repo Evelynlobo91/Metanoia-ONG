@@ -24,8 +24,11 @@ process.env.JWT_ACCESS_SECRET = 'segredo-teste-access';
 process.env.JWT_REFRESH_SECRET = 'segredo-teste-refresh';
 process.env.LOGIN_THROTTLE_LIMIT = '1000';
 process.env.ONBOARDING_THROTTLE_LIMIT = '1000';
+// #40: o token de confirmação só sai por e-mail; nos testes o e-mail fica em memória.
+process.env.EMAIL_TRANSPORTE = 'memoria';
 
 import { AppModule } from '../src/app.module';
+import { EmailService, MemoriaEmailService } from '../src/email/email.service';
 
 describe('Onboarding (#40) — cadastro self-service de organização', () => {
   let app: INestApplication;
@@ -33,6 +36,15 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
 
   let tipoViolenciaId: string;
   let tipoAnimalId: string;
+  let emails: MemoriaEmailService;
+
+  /** Token do link do último e-mail enviado para o endereço (#40). */
+  function tokenEnviadoPara(email: string): string {
+    const mensagem = [...emails.enviadas].reverse().find((m) => m.para === email);
+    const token = mensagem?.texto.match(/\/onboarding\/verificar-email\?token=([0-9a-f]{64})/)?.[1];
+    if (!token) throw new Error(`nenhum e-mail de confirmação para ${email}`);
+    return token;
+  }
 
   beforeAll(async () => {
     admin = new Client({ connectionString: ADMIN_URL });
@@ -45,6 +57,7 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    emails = app.get(EmailService) as MemoriaEmailService;
   }, 30_000);
 
   afterAll(async () => {
@@ -128,13 +141,52 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
         });
       expect(res.status).toBe(201);
       expect(res.body.organizacaoId).toBeDefined();
-      expect(res.body.tokenConfirmacaoDev).toBeDefined();
       organizacaoId = res.body.organizacaoId;
       slug = res.body.slug;
-      tokenConfirmacao = res.body.tokenConfirmacaoDev;
+      tokenConfirmacao = tokenEnviadoPara('coord@casa-exemplo.local');
 
       const org = await admin.query('select status from organizacao where id = $1', [organizacaoId]);
       expect(org.rows[0].status).toBe('pendente');
+    });
+
+    it('o token só sai por e-mail: a resposta não traz o token (#40)', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/organizacoes')
+        .send({
+          nome: 'ONG Teste Resposta Sem Token',
+          tipoOrganizacaoId: tipoAnimalId,
+          email: 'coord@sem-token.local',
+          senha: 'Senha-Forte-Onboarding-789!',
+        });
+      expect(res.status).toBe(201);
+      expect(Object.keys(res.body).sort()).toEqual(['organizacaoId', 'slug']);
+
+      const mensagem = emails.enviadas.find((m) => m.para === 'coord@sem-token.local')!;
+      expect(mensagem.assunto).toBe('Confirme o cadastro de ONG Teste Resposta Sem Token na Metanoia');
+      expect(mensagem.texto).toContain('http://localhost:5173/onboarding/verificar-email?token=');
+      expect(JSON.stringify(res.body)).not.toContain(tokenEnviadoPara('coord@sem-token.local'));
+    });
+
+    it('se o e-mail não sai, o cadastro é desfeito (slug e e-mail continuam livres)', async () => {
+      const corpo = {
+        nome: 'ONG Teste Falha Email',
+        tipoOrganizacaoId: tipoAnimalId,
+        email: 'coord@falha-email.local',
+        senha: 'Senha-Forte-Onboarding-789!',
+      };
+      jest.spyOn(emails, 'enviar').mockRejectedValueOnce(new Error('SMTP fora do ar'));
+      const falha = await request(app.getHttpServer()).post('/organizacoes').send(corpo);
+      expect(falha.status).toBe(503);
+      expect(falha.body.message).toBe('Não foi possível enviar o e-mail de confirmação. Tente novamente em alguns minutos.');
+
+      const restos = await admin.query(
+        `select (select count(*) from organizacao where slug = 'ong-teste-falha-email')::int as orgs,
+                (select count(*) from usuario where email = $1)::int as usuarios`,
+        [corpo.email],
+      );
+      expect(restos.rows[0]).toEqual({ orgs: 0, usuarios: 0 });
+
+      await request(app.getHttpServer()).post('/organizacoes').send(corpo).expect(201);
     });
 
     it('rejeita e-mail duplicado com erro limpo (não 500)', async () => {
@@ -309,7 +361,7 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
 
     const verificar = await request(app.getHttpServer())
       .post('/organizacoes/verificar-email')
-      .send({ token: criar.body.tokenConfirmacaoDev });
+      .send({ token: tokenEnviadoPara('coord@abrigo-exemplo.local') });
     expect(verificar.status).toBe(201);
 
     const iniciarMfa = await request(app.getHttpServer())

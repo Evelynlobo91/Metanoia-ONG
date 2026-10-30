@@ -13,7 +13,7 @@ export function CriarOrganizacaoPage() {
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
-  const [resultado, setResultado] = useState<{ organizacaoId: string; slug: string; tokenConfirmacaoDev: string } | null>(null);
+  const [resultado, setResultado] = useState<{ organizacaoId: string; slug: string } | null>(null);
 
   useEffect(() => {
     apiFetch<TipoOrganizacao[]>('/tipos-organizacao', { auth: false })
@@ -29,7 +29,7 @@ export function CriarOrganizacaoPage() {
     setErro(null);
     setCarregando(true);
     try {
-      const resposta = await apiFetch<{ organizacaoId: string; slug: string; tokenConfirmacaoDev: string }>(
+      const resposta = await apiFetch<{ organizacaoId: string; slug: string }>(
         '/organizacoes',
         { method: 'POST', auth: false, body: { nome, slug: slug || undefined, tipoOrganizacaoId, email, senha } },
       );
@@ -48,11 +48,9 @@ export function CriarOrganizacaoPage() {
           <h1>Organização criada</h1>
           <p className="sucesso">Falta confirmar o e-mail para ativar a conta.</p>
           <p>
-            Provisório (ainda não há envio de e-mail real, ver <code>TODO #40</code> no backend) — o token de
-            confirmação é mostrado aqui só para uso em desenvolvimento:
+            Enviamos um link de confirmação para <strong>{email}</strong>. Abra o e-mail e clique no link: ele vale por
+            24 horas. Se não encontrar, confira a caixa de spam.
           </p>
-          <p><code>{resultado.tokenConfirmacaoDev}</code></p>
-          <Link className="link-simples" to="/onboarding/verificar-email">Ir para verificar e-mail →</Link>
         </div>
       </div>
     );
