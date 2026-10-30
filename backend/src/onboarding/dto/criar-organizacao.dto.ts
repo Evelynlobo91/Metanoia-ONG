@@ -1,4 +1,5 @@
 import { IsEmail, IsOptional, IsString, IsUUID, Matches, MinLength } from 'class-validator';
+import { FORMATO_SLUG } from '../slug.util';
 
 export class CriarOrganizacaoDto {
   @IsString()
@@ -7,7 +8,7 @@ export class CriarOrganizacaoDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^[a-z0-9](-?[a-z0-9])*$/, {
+  @Matches(FORMATO_SLUG, {
     message: 'Slug deve conter só letras minúsculas, números e hífen (não podem ser no começo/fim nem duplos)',
   })
   slug?: string;

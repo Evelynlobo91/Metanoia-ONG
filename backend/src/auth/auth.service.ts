@@ -81,8 +81,17 @@ export class AuthService {
    * depois de validar a senha (e o MFA, quando exigido) sabemos a quem os
    * tokens pertencem, e é nesse momento que abrimos o contexto de tenant.
    */
-  async login(email: string, senha: string, codigoMfa: string | undefined, tenantContext: TenantContextService): Promise<ParDeTokens> {
+  async login(
+    email: string,
+    senha: string,
+    codigoMfa: string | undefined,
+    tenantContext: TenantContextService,
+    organizacaoSlug?: string,
+  ): Promise<ParDeTokens> {
     const usuario = await this.buscarEValidarSenha(email, senha);
+    if (organizacaoSlug !== undefined) {
+      await this.garantirContaDaOrganizacao(usuario, organizacaoSlug);
+    }
 
     if (PAPEIS_COM_MFA_OBRIGATORIO.has(usuario.papel)) {
       if (!usuario.mfa_habilitado || !usuario.mfa_secret) {
@@ -149,6 +158,22 @@ export class AuthService {
     }
     await this.authPool.query('update usuario set mfa_habilitado = true where id = $1', [usuario.id]);
     return { ok: true };
+  }
+
+  /**
+   * Login feito em `<slug>.metanoia.app` (#39/#40, ADR 0001 seção 2) só vale
+   * para conta daquela organização. Roda depois da senha: a mensagem pode
+   * ser específica sem ajudar enumeração, porque quem chega aqui já provou
+   * conhecer e-mail e senha. Platform Admin (sem organização) nunca entra
+   * por subdomínio de ONG.
+   */
+  private async garantirContaDaOrganizacao(usuario: UsuarioLinha, organizacaoSlug: string): Promise<void> {
+    const { rows } = await this.authPool.query<{ id: string }>('select id from organizacao_publica_por_slug($1)', [
+      organizacaoSlug,
+    ]);
+    if (!rows[0] || rows[0].id !== usuario.organizacao_id) {
+      throw new UnauthorizedException('Esta conta não pertence a esta organização');
+    }
   }
 
   /** Localiza por e-mail, checa status/bloqueio, verifica a senha — compartilhado entre login() e o bootstrap de MFA. Nunca distingue "não existe" de "senha errada" na mensagem (evita enumeração de contas). */
