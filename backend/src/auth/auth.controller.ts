@@ -26,7 +26,7 @@ export class AuthController {
   @Throttle({ default: { limit: LOGIN_THROTTLE_LIMIT, ttl: 60_000 } })
   @Post('login')
   async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto.email, dto.senha, dto.codigoMfa, this.tenantContext);
+    return this.authService.login(dto.email, dto.senha, dto.codigoMfa, this.tenantContext, dto.organizacaoSlug);
   }
 
   // Reautentica com e-mail/senha (nenhum token de sessão existe ainda para

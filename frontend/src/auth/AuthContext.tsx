@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, EVENTO_SESSAO_EXPIRADA } from '../lib/api';
 import { identidadeAtual, limparSessao, salvarSessao, type Identidade } from '../lib/session';
+import { slugDoSubdominio } from '../lib/subdominio';
 
 interface ParDeTokens {
   accessToken: string;
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const par = await apiFetch<ParDeTokens>('/auth/login', {
       method: 'POST',
       auth: false,
-      body: { email, senha, codigoMfa: codigoMfa || undefined },
+      body: { email, senha, codigoMfa: codigoMfa || undefined, organizacaoSlug: slugDoSubdominio() ?? undefined },
     });
     salvarSessao(par);
     setIdentidade(identidadeAtual());

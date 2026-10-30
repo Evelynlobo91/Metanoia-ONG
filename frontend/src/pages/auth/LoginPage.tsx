@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiError } from '../../lib/api';
+import { useMarcaDoSubdominio } from '../../lib/subdominio';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -14,6 +15,7 @@ export function LoginPage() {
   const [pedirMfa, setPedirMfa] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
+  const marca = useMarcaDoSubdominio();
 
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
@@ -37,7 +39,12 @@ export function LoginPage() {
   return (
     <div className="pagina">
       <div className="cartao">
-        <h1>Entrar</h1>
+        <h1>{marca.tipo === 'encontrada' ? `Entrar em ${marca.marca.nome}` : 'Entrar'}</h1>
+        {marca.tipo === 'nao-encontrada' && (
+          <p className="erro">
+            Não encontramos uma organização ativa neste endereço. Confira o endereço ou entre pelo site principal.
+          </p>
+        )}
         {sessaoExpirada && !erro && <p className="erro">Sua sessão expirou — entre novamente.</p>}
         {erro && (
           <p className="erro">

@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { RUNTIME_POOL } from '../database/database.tokens';
+import { FORMATO_SLUG } from '../onboarding/slug.util';
 import { TenantClaims, TenantContextService } from '../database/tenant-context.service';
 import { AtualizarOrganizacaoDto } from './dto/atualizar-organizacao.dto';
 import { reprocessarImagem } from './imagem.util';
@@ -143,6 +144,27 @@ export class ConfiguracoesService {
       throw new NotFoundException('Imagem não encontrada');
     }
     return { dados, tipoMime };
+  }
+
+  /**
+   * Rota pública (#39/#40): marca da ONG a partir do slug do subdomínio.
+   * `organizacao_publica_por_slug` (0016) só devolve organização `ativa` e
+   * só estas colunas. Slug em formato inválido nem chega ao banco: responde
+   * 404 como um slug inexistente.
+   */
+  async obterMarcaPorSlug(slug: string): Promise<{ id: string; nome: string; slug: string; temLogo: boolean; temCapa: boolean }> {
+    if (!FORMATO_SLUG.test(slug)) {
+      throw new NotFoundException('Organização não encontrada');
+    }
+    const { rows } = await this.runtimePool.query<{ id: string; nome: string; tem_logo: boolean; tem_capa: boolean }>(
+      'select id, nome, tem_logo, tem_capa from organizacao_publica_por_slug($1)',
+      [slug],
+    );
+    const linha = rows[0];
+    if (!linha) {
+      throw new NotFoundException('Organização não encontrada');
+    }
+    return { id: linha.id, nome: linha.nome, slug, temLogo: linha.tem_logo, temCapa: linha.tem_capa };
   }
 
   /** O organizacao_id de verdade vem sempre do token (claims), nunca da URL — mesma checagem de OnboardingService. */
