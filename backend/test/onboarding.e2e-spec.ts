@@ -74,6 +74,23 @@ describe('Onboarding (#40) — cadastro self-service de organização', () => {
     expect(termo.valor_padrao).toBe('Animal resgatado');
   });
 
+  it('lar de idosos tem segmento próprio, com todos os termos sugeridos (#65)', async () => {
+    const tipos = await request(app.getHttpServer()).get('/tipos-organizacao');
+    const lar = tipos.body.find((t: any) => t.nome_exibicao === 'Lar de idosos');
+    expect(lar).toBeDefined();
+
+    const res = await request(app.getHttpServer()).get(`/tipos-organizacao/${lar.id}/termos-padrao`);
+    expect(res.status).toBe(200);
+    const termos = Object.fromEntries(res.body.map((t: any) => [t.chave_termo, t.valor_padrao]));
+    expect(termos).toEqual({
+      pessoa_atendida_singular: 'Residente',
+      pessoa_atendida_plural: 'Residentes',
+      vaga_singular: 'Quarto/leito',
+      vaga_plural: 'Quartos/leitos',
+      equipe_interna: 'Cuidadores e voluntários',
+    });
+  });
+
   it('rejeita senha fraca', async () => {
     const res = await request(app.getHttpServer())
       .post('/organizacoes')
